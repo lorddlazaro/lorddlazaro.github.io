@@ -24,6 +24,7 @@ window.GVG_FILES = (() => {
   // Rebuild known fields so metadata from past imports cannot hitch a ride.
   function cleanStep(s) {
     const briefing = {};
+    if (s.phase) briefing.phase = choice(['jungle','boss','bulwark','goose','tree'])(s.phase);
     if (s.skills !== undefined) {
       requireValue(Array.isArray(s.skills));
       briefing.skills=s.skills.map(name=>{
@@ -137,6 +138,12 @@ window.GVG_FILES = (() => {
       if (m.w) {
         requireValue(Array.isArray(m.w) && m.w.length<=2);
         clean.w=m.w.map(a=>{requireValue(!a || (typeof a==='string' && Object.hasOwn(window.GVG.ARTS,a)));return a||'';});
+      }
+      if (m.phaseW) {
+        clean.phaseW = Object.fromEntries(Object.entries(m.phaseW).map(([phase, weapons]) => {
+          requireValue(['jungle','boss','bulwark','goose','tree'].includes(phase) && Array.isArray(weapons) && weapons.length <= 2);
+          return [phase, weapons.map(a => { requireValue(!a || (typeof a === 'string' && Object.hasOwn(window.GVG.ARTS,a))); return a || ''; })];
+        }));
       }
       out.members.push(clean);
     }));

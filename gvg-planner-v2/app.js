@@ -61,19 +61,41 @@
       } catch (e) { /* ignore */ }
     });
   })();
-  const memberBuild = (mm) => {
-    const w = mm && mm.w && mm.w[0];
-    return (w && window.GVG.ART_BUILD && window.GVG.ART_BUILD[w]) || '';
+  // ---- phase builds: Jungle, Boss, Bulwark, Goose, Tree ----
+  const PHASES = ['jungle', 'boss', 'bulwark', 'goose', 'tree'];
+  const ARTS_REF = window.GVG.ARTS;
+  const phaseOfStep = (st) => (st && PHASES.includes(st.phase)) ? st.phase : '';
+  const phaseLabel = (p) => ((p && PHASES.includes(p)) ? t('phase.' + p) : t('phase.none'));
+  const artsOf = (w) => (Array.isArray(w) ? w.filter((x) => x && ARTS_REF[x]) : []);
+  const hasArts = (w) => artsOf(w).length > 0;
+  // Member loadout at a step: explicit loadout for that step's phase, else the most
+  // recent assigned loadout from an earlier step on the active branch, else mm.w.
+  const memberLoadoutAt = (mm, idx) => {
+    if (!mm) return [];
+    const list = steps();
+    if (!list.length) return mm.w || [];
+    const i = clamp(Math.round(idx === undefined ? here() : idx), 0, list.length - 1);
+    const ph = phaseOfStep(list[i]);
+    if (ph && mm.phaseW && hasArts(mm.phaseW[ph])) return mm.phaseW[ph];
+    for (let j = i - 1; j >= 0; j--) {
+      const p2 = phaseOfStep(list[j]);
+      if (p2 && mm.phaseW && hasArts(mm.phaseW[p2])) return mm.phaseW[p2];
+    }
+    return mm.w || [];
   };
+  const slugForArts = (w) => {
+    const first = Array.isArray(w) ? w[0] : '';
+    return (first && window.GVG.ART_BUILD && window.GVG.ART_BUILD[first]) || '';
+  };
+  const memberBuild = (mm, idx) => slugForArts(memberLoadoutAt(mm, idx));
   const buildLabel = (slug) => (slug && window.GVG.BUILD_LABELS && window.GVG.BUILD_LABELS[slug]) || '';
   const buildIconUrl = (slug) => (slug && window.GVG.BUILD_ICONS && window.GVG.BUILD_ICONS[slug]) || '';
-  const buildIconHtml = (mm, size) => {
-    const slug = memberBuild(mm);
-    const url = buildIconUrl(slug);
-    if (!url) return '';
+  const slugsForArts = (w) => [...new Set((Array.isArray(w) ? w : []).map(id => window.GVG.ART_BUILD[id]).filter(slug => slug && buildIconUrl(slug)))];
+  const buildIconFromArts = (w, size) => {
     const s = size || 18;
-    return '<img class="path-ic" src="' + url + '" width="' + s + '" height="' + s + '" alt="" title="' + esc(buildLabel(slug)) + '">';
+    return slugsForArts(w).map(slug => '<img class="path-ic" src="' + buildIconUrl(slug) + '" width="' + s + '" height="' + s + '" alt="" title="' + esc(buildLabel(slug)) + '">').join('');
   };
+  const buildIconHtml = (mm, size, idx) => buildIconFromArts(memberLoadoutAt(mm, idx), size);
   const memberForToken = (id) => {
     for (const tm of doc.teams) {
       const p = tm.players.find((x) => x.id === id);
@@ -82,33 +104,29 @@
     return null;
   };
   // Whether a member shows their class icon in the role-icon spot
-  const usesClassIcon = (mm) => !!(mm && mm.classIcon && buildIconUrl(memberBuild(mm)));
+  const usesClassIcon = (mm, idx) => !!(mm && mm.classIcon && slugsForArts(memberLoadoutAt(mm, idx)).length);
   // SVG badge: the class icon inside a circle (for board tokens)
-  const classBadgeSvg = (mm, x, y, r) => {
-    const slug = memberBuild(mm);
-    const url = buildIconUrl(slug);
-    if (!url) return '';
-    const href = pathIconData[slug] || url;
-    const h = r * 1.55, w = h * 0.8;
+  const classBadgeSvg = (mm, x, y, r, idx) => {
+    const slugs = slugsForArts(memberLoadoutAt(mm, idx));
+    if (!slugs.length) return '';
+    const h = r * 1.55, w = slugs.length === 1 ? h * 0.8 : r * 0.9;
     return '<g transform="translate(' + x + ' ' + y + ')"><circle r="' + r + '" fill="#0f1420" stroke="#fff" stroke-width="1.5"/>' +
-      '<image href="' + href + '" x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/></g>';
+      slugs.map((slug, i) => '<image href="' + (pathIconData[slug] || buildIconUrl(slug)) + '" x="' + ((i - (slugs.length - 1) / 2) * w - w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" preserveAspectRatio="xMidYMid meet"/>').join('') + '</g>';
   };
   // HTML role/class button for the role pickers
-  const classBtnHtml = (mm, size) => {
+  const classBtnHtml = (mm, size, arts) => {
     if (!mm) return '';
     const s = size || 15;
-    const slug = memberBuild(mm);
-    const url = buildIconUrl(slug);
-    const glyph = url
-      ? '<img class="path-ic" src="' + url + '" width="' + s + '" height="' + s + '" alt="" title="' + esc(buildLabel(slug)) + '">'
+    const w = arts || memberLoadoutAt(mm);
+    const glyph = slugsForArts(w).length
+      ? buildIconFromArts(w, s)
       : '<svg class="role-ic" width="' + s + '" height="' + s + '" viewBox="-9 -9 18 18" aria-hidden="true"><circle r="8.2" fill="#7aa2f7"/><path d="M0 -4.5 L4.5 0 L0 4.5 L-4.5 0 Z" fill="#fff"/></svg>';
     return '<button class="role-btn class-btn' + (mm.classIcon ? ' on' : '') + '" data-act="mclass" data-id="' + mm.id + '" title="' + esc(t('title.classIcon')) + '" aria-label="' + esc(t('role.class')) + '">' + glyph + '</button>';
   };
   // Role icon in HTML lists: swaps to the class icon when the member enabled it
-  const memberRoleIcon = (mm, role, size) => {
-    if (usesClassIcon(mm)) {
-      const slug = memberBuild(mm);
-      return '<img class="path-ic" src="' + buildIconUrl(slug) + '" width="' + (size || 15) + '" height="' + (size || 15) + '" alt="" title="' + esc(buildLabel(slug)) + '">';
+  const memberRoleIcon = (mm, role, size, idx) => {
+    if (usesClassIcon(mm, idx)) {
+      return buildIconHtml(mm, size || 15, idx);
     }
     return (role && ROLES[role]) ? roleIcon(role, size) : '';
   };
@@ -145,6 +163,7 @@
 
   // ---------- language and view preferences (per viewer) ----------
   const I18N = window.GVG_I18N;
+  Object.assign(I18N.DICT.en, { 'phase.none': 'No phase', 'phase.jungle': 'Jungle', 'phase.boss': 'Boss', 'phase.bulwark': 'Bulwark', 'phase.goose': 'Goose', 'phase.tree': 'Tree' });
   // Extra strings for branching strategies (v2)
   if (I18N && I18N.DICT) {
     Object.assign(I18N.DICT.en, {
@@ -1092,6 +1111,7 @@
     // "View as player": the players close to you stay bright with full names, so you see who is beside you
     const fpos = fid ? posAt(fid, s) : null;
     const sendUnit = tool === 'send' && sendTeam && !o.exporting ? unitById(sendTeam) : null, sendIds = sendUnit ? sendUnit.ids : null;
+    const stepIdx = clamp(Math.floor(s + 1e-9), 0, steps().length - 1);
     order.forEach((id) => {
       const info = idx[id]; const p = posAt(id, s); if (!p || !info) return;
       const guard = info.kind === 'player' ? guardOf(id) : '';
@@ -1101,7 +1121,7 @@
       const down = isDown(id, s), dim = (fid && !focus && !near) || (sendIds && info.kind === 'player' && !sendIds.includes(id));
       const ring = isSel('token', id) || focus;
       const tokMem = info.kind === 'player' ? memberForToken(id) : null;
-      const classOn = usesClassIcon(tokMem);
+      const classOn = usesClassIcon(tokMem, stepIdx);
       const roleMarker = !o.exporting && (info.role || classOn) && (showNames || focus || near);
       let g = '<g data-k="token" data-id="' + id + '" transform="translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ')"' + (dim ? ' opacity="0.28"' : down ? ' opacity="0.55"' : '') + '>' +
         (o.exporting ? '' : '<title>' + esc(info.name) + '</title>');
@@ -1113,25 +1133,19 @@
       } else if (roleMarker) {
         // Put the role (or the member's class icon) inside the marker instead of initials.
         g += '<circle r="15.5" fill="' + info.color + '" stroke="#13171b" stroke-width="2"/>';
-        g += classOn ? classBadgeSvg(tokMem, 0, 0, 12.5) : '<g transform="scale(1.65)">' + ROLES[info.role].glyph + '</g>';
+        g += classOn ? classBadgeSvg(tokMem, 0, 0, 12.5, stepIdx) : '<g transform="scale(1.65)">' + ROLES[info.role].glyph + '</g>';
       } else {
         g += '<circle r="15.5" fill="' + info.color + '" stroke="#fff" stroke-width="2.5"/>';
         g += '<text y="4.5" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff" stroke="rgba(0,0,0,0.45)" stroke-width="2" paint-order="stroke">' + esc(info.empty?info.slot:initials(info.name)) + '</text>';
       }
       if (down) g += '<path d="M-10 -10 L10 10 M10 -10 L-10 10" stroke="#111" stroke-width="4" stroke-linecap="round"/>';
-      if ((info.role || classOn) && !roleMarker) g += classOn ? classBadgeSvg(tokMem, 12, 11, 7.5) : roleBadge(info.role, 12, 11, 7.5);
+      if ((info.role || classOn) && !roleMarker) g += classOn ? classBadgeSvg(tokMem, 12, 11, 7.5, stepIdx) : roleBadge(info.role, 12, 11, 7.5);
       if (hasChicken(id, s)) g += chickenBadge(12, -12, 7.5);
       // Bulwark guard: a small tower on the other side
       if (guard) g += '<g transform="translate(-12 11)"><circle r="7.5" fill="#1e3a8a" stroke="#fff" stroke-width="1.5"/>' + (useIcon('bulwark-blue', 0, 0, 11) || '<path d="M-3.5 4 V-1 L0 -4.5 L3.5 -1 V4 Z" fill="#fff"/>') + '</g>';
-      // Path/build badge (from the player's first martial art) — hidden when the role spot already shows it
+      // Path/build badge (from the player's first martial art, phase-resolved) — hidden when the role spot already shows it
       if (info.kind === 'player' && !classOn) {
-        const slug = memberBuild(tokMem);
-        const purl = buildIconUrl(slug);
-        if (purl) {
-          const href = pathIconData[slug] || purl;
-          g += '<g transform="translate(-12 -12)"><circle r="8.5" fill="#0f1420" stroke="#fff" stroke-width="1.4"/>' +
-            '<image href="' + href + '" x="-6" y="-7.5" width="12" height="15" preserveAspectRatio="xMidYMid meet"/></g>';
-        }
+        g += classBadgeSvg(tokMem, -12, -12, 8.5, stepIdx);
       }
       if (showNames || focus || near) g += label(0, 33, focus ? info.name + ' ' + t('board.you') : near ? info.name : shortName(info.name, 12.5), focus ? 15 : near ? 13.5 : 12.5);
       out.push(g + '</g>');
@@ -1772,6 +1786,7 @@
     let h = selHtml ? '<div class="sec"><div class="sec-h">' + esc(t('sec.selected')) + '</div>' + selHtml + '</div>' : '';
     h += '<div class="sec"><div class="sec-h">' + esc(t('sec.step', { k: k + 1, n })) + '</div>' +
       '<input class="field" data-act="step-label" aria-label="' + esc(t('ph.stepName')) + '" value="' + esc(st.label) + '" placeholder="' + esc(t('ph.stepName')) + '">' +
+      '<label>Phase <select class="field" data-act="step-phase">' + [''].concat(PHASES).map(ph => '<option value="' + ph + '"' + (phaseOfStep(st) === ph ? ' selected' : '') + '>' + esc(phaseLabel(ph)) + '</option>').join('') + '</select></label>' +
       '<div class="row" style="margin-top:8px"><span>' + esc(t('matchTime')) + ' <small>' + esc(t('optional')) + '</small></span><input class="field time" data-act="step-at" value="' + (st.at != null ? fmt(st.at) : '') + '" placeholder="--:--" aria-label="' + esc(t('matchTime')) + '"></div>' +
       '<div class="seg small">' + [[1500, 'pick.boss1'], [1200, 'pick.half'], [900, 'pick.boss2'], ['', 'pick.none']].map(([v, nm]) => '<button data-act="step-at-pick" data-v="' + v + '" class="' + (String(st.at == null ? '' : st.at) === String(v) ? 'on' : '') + '">' + esc(t(nm)) + '</button>').join('') + '</div>' +
       '<div class="stack"><button class="btn primary" data-act="add-step">' + ICON.plus + esc(t('btn.addStepAfter')) + '</button></div>' +
@@ -2268,10 +2283,10 @@
   const { PATHS, ARTS } = window.GVG;
   let setupOpen = false;
   const artName = (id) => { const a = ARTS[id]; return a ? (lang === 'en' ? a.en : a[lang]) : ''; };
-  const classText = (mm) => ((mm && mm.w) || []).filter((x) => ARTS[x]).map(artName).join(' + ');
-  function artSelect(mm, i) {
-    const cur = (mm.w || [])[i] || '';
-    return '<select class="field art" data-act="mart" data-id="' + mm.id + '" data-v="' + i + '" aria-label="' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '">' +
+  const classText = (mm) => artsOf(memberLoadoutAt(mm)).map(artName).join(' + ');
+  function artSelect(mm, i, phase) {
+    const cur = (phase ? (mm.phaseW || {})[phase] || [] : mm.w || [])[i] || '';
+    return '<select class="field art" data-act="mart" data-phase="' + (phase || '') + '" data-id="' + mm.id + '" data-v="' + i + '" aria-label="' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '">' +
       '<option value="">' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '</option>' +
       PATHS.map((p) => '<optgroup label="' + esc(lang === 'en' ? p.en : p[lang]) + '">' + p.arts.map(([id]) =>
         '<option value="' + id + '"' + (cur === id ? ' selected' : '') + '>' + esc(artName(id)) + '</option>').join('') + '</optgroup>').join('') + '</select>';
@@ -2318,7 +2333,8 @@
         h += '<div class="srow"><div class="srow-a"><b class="snum">' + (i + 1) + '</b>' +
           '<input class="field" list="member-names" data-act="setup-name" data-id="' + p.id + '" value="' + esc(mm ? mm.name : '') + '" placeholder="' + esc(t('setup.namePh')) + '" aria-label="' + esc(t('aria.slot')) + ' ' + (i + 1) + '" maxlength="32">' +
           '<span class="roles">' + ROLE_KEYS.map((r) => '<button class="role-btn' + (mm && mm.role === r ? ' on' : '') + '" data-act="mrole" data-id="' + (mm ? mm.id : '') + '" data-v="' + r + '"' + (mm ? '' : ' disabled') + ' title="' + esc(t('role.' + r)) + '" aria-label="' + esc(t('role.' + r)) + '">' + roleIcon(r, 18) + '</button>').join('') + (mm ? classBtnHtml(mm, 18) : '') + '</span></div>' +
-          (mm ? '<div class="srow-b">' + buildIconHtml(mm, 20) + artSelect(mm, 0) + artSelect(mm, 1) + '</div>' : '') + '</div>';
+          (mm ? '<div class="srow-b"><strong>Default</strong>' + buildIconFromArts(mm.w, 20) + artSelect(mm, 0) + artSelect(mm, 1) + '</div>' +
+            PHASES.map(ph => '<div class="srow-b"><strong>' + esc(phaseLabel(ph)) + '</strong>' + buildIconFromArts((mm.phaseW || {})[ph], 20) + artSelect(mm, 0, ph) + artSelect(mm, 1, ph) + '</div>').join('') : '') + '</div>';
       });
       h += '</section>';
     });
@@ -2713,7 +2729,8 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target, act = el.dataset.act;
-    if (act === 'focus') { stop(); focusId = el.value; sel=null; sendTeam=null; tool='select'; render(); }
+    if (act === 'step-phase') { snapshot(); step().phase = PHASES.includes(el.value) ? el.value : ''; commit(); }
+    else if (act === 'focus') { stop(); focusId = el.value; sel=null; sendTeam=null; tool='select'; render(); }
     else if (act === 'speed') speed = el.value;
     else if (act === 'setup-name') setSlotName(el.dataset.id, el.value);
     else if (act === 'objective') {
@@ -2735,8 +2752,18 @@
     else if (act === 'guard') setGuard(el.dataset.id, +el.dataset.v, el.value);
     else if (act === 'mart') {
       const mm = doc.members.find((x) => x.id === el.dataset.id); if (!mm) return;
-      snapshot(); mm.w = (mm.w || ['', '']).slice(0, 2); while (mm.w.length < 2) mm.w.push('');
-      mm.w[+el.dataset.v] = el.value; commit();
+      snapshot();
+      const ph = el.dataset.phase;
+      if (PHASES.includes(ph)) {
+        mm.phaseW ||= {};
+        const w = (mm.phaseW[ph] || ['', '']).slice(0, 2); while (w.length < 2) w.push('');
+        w[+el.dataset.v] = el.value;
+        if (hasArts(w)) mm.phaseW[ph] = w; else delete mm.phaseW[ph];
+      } else {
+        mm.w = (mm.w || ['', '']).slice(0, 2); while (mm.w.length < 2) mm.w.push('');
+        mm.w[+el.dataset.v] = el.value;
+      }
+      commit();
     }
     else if (act === 'slot') {
       // put a member in this slot; if they were in another slot, that one becomes empty
