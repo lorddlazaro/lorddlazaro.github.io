@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GvG Planner v2 · Aethersea</title>
+  <link rel="stylesheet" href="style.css?v=2026121903">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <a href="../jayus-calc.html" style="color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap">← jayus calc</a>
+      <a href="../gw-strategy.html" style="color:var(--muted);text-decoration:none;font-size:12px;white-space:nowrap">v1</a>
+      <b id="brand-title">GvG Planner v2</b>
+    </div>
+    <div class="dock" id="dock"></div>
+    <div class="actions">
+      <nav class="plans" id="plans" aria-label="Plans"></nav>
+      <div class="spacer"></div>
+      <div class="bar" id="tools"></div>
+      <div class="bar" id="files"></div>
+    </div>
+  </header>
+
+  <main class="main">
+    <aside class="side left" id="roster" aria-label="Teams"></aside>
+    <section class="stage">
+      <svg id="board" viewBox="0 0 1620 1070" preserveAspectRatio="xMidYMid meet" role="img" aria-label="GvG map"></svg>
+      <div class="map-ctl" id="map-ctl"></div>
+      <div id="send-strip"></div>
+      <div id="prop-prompt" role="status" hidden></div>
+    </section>
+    <aside class="side right" id="inspector" aria-label="Details"></aside>
+    <aside class="side right" id="brief" aria-label="Briefing"></aside>
+  </main>
+
+  <footer class="tl" id="timeline"></footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="file-in" accept="application/json,.json" hidden>
+
+  <dialog id="start" aria-labelledby="start-title"></dialog>
+  <script src="i18n.js?v=2026121903"></script>
+  <script src="icons.js?v=2026112215"></script>
+  <script src="data.js?v=2026121903"></script>
+  <script src="roads.js?v=2026112215"></script>
+  <script src="plan-files.js?v=2026121903"></script>
+  <script src="app.js?v=2026121903"></script>
+</body>
+</html>
