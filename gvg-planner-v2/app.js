@@ -1516,7 +1516,7 @@
     });
     h += '</ul><textarea class="field" id="madd-text" rows="2" placeholder="' + esc(t('ph.addMembers')) + '"></textarea>' +
       '<div class="row"><button class="btn" data-act="madd">' + esc(t('btn.addMembers')) + '</button>' + (free ? '<button class="btn" data-act="autofill" title="' + esc(t('title.fill')) + '">' + esc(t('btn.fill')) + '</button>' : '') + '</div>' +
-      tip(esc(t('hint.members'))) + '</div>';
+      '<p class="hint">One player per line: Name, Bulwark weapon 1, Bulwark weapon 2, Goose 1, Goose 2, Tree 1, Tree 2, Jungle 1, Jungle 2, Boss 1, Boss 2. Empty pairs inherit the previous build.</p></div>';
     }
     h += '<div class="sec"><div class="sec-h">' + esc(t('sec.enemies')) + '</div><ul class="enemies">';
     doc.enemies.forEach((e) => {
@@ -2315,7 +2315,7 @@
       '<div class="setup-tools"><textarea class="field" id="setup-madd" rows="2" placeholder="' + esc(t('ph.addMembers')) + '"></textarea>' +
       '<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn primary" data-act="paste-fill">'+esc(t('setup.paste'))+'</button><button class="btn" data-act="madd" data-src="#setup-madd">' + esc(t('btn.addMembers')) + '</button>' +
       '<button class="btn" data-act="autofill"' + (free ? '' : ' disabled') + ' title="' + esc(t('title.fill')) + '">' + esc(t('btn.fill')) + '</button>' +
-      '</div><p class="hint">' + esc(t('setup.pasteHint')) + '</p></div>' +
+      '</div><p class="hint">One player per line: Name, Bulwark weapon 1, Bulwark weapon 2, Goose 1, Goose 2, Tree 1, Tree 2, Jungle 1, Jungle 2, Boss 1, Boss 2. Empty pairs inherit the previous build; a single weapon is incomplete.</p></div>' +
       // Bulwark guards for this plan: 3 per tower, from any team
       '<details class="guard-sec"'+(guardOpen?' open':'')+'><summary>' + esc(t('guard.sec', { plan: plan().name })) + ' · '+guardCount+'/9</summary><p class="hint">' + esc(t('guard.setupHint')) + '</p><div class="guard-grid">' +
       GUARD_BWS.map((b) => '<div class="gcard"><b>' + esc(t('bw.' + b)) + ' <small>' + guards()[b].filter(Boolean).length + '/3' + (bulwarkUp(b) ? '' : ' · ' + esc(t('guard.downShort'))) + '</small></b>' + guardPickers(b) + '</div>').join('') + '</div></details>' +
@@ -2356,6 +2356,59 @@
     doc.teams.forEach((tm) => tm.players.forEach((p) => { if (mm && p.member === mm.id) p.member = null; }));
     doc.teams.forEach((tm) => tm.players.forEach((p) => { if (p.id === pid) p.member = mm ? mm.id : null; }));
     commit();
+  }
+
+  // One CSV row per member. Empty phase pairs inherit the last complete pair
+  // to their left; no prior pair means the phase remains unassigned.
+  function parseMemberRows(text) {
+    const phases = ['bulwark', 'goose', 'tree', 'jungle', 'boss'];
+    const normalize = s => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const lookup = new Map();
+    Object.values(ARTS).forEach(art => [art.id, art.en, art.hans, art.hant].forEach(name => {
+      if (name) lookup.set(normalize(name), art.id);
+    }));
+    const rows = [], errors = [], seen = new Set();
+    text.split(/\r?\n/).forEach((line, index) => {
+      if (!line.trim()) return;
+      const cells = line.split(',').map(cell => cell.trim());
+      const name = cells[0], key = normalize(name);
+      if (!name || name.length > 32) { errors.push('Line ' + (index + 1) + ': name must be 1–32 characters.'); return; }
+      if (seen.has(key)) { errors.push('Line ' + (index + 1) + ': duplicate member ' + name + '.'); return; }
+      seen.add(key);
+      if (cells.length > 11 && cells.slice(11).some(Boolean)) { errors.push('Line ' + (index + 1) + ': too many columns.'); return; }
+      const phaseW = {}; let latest = null, invalid = false;
+      phases.forEach((phase, i) => {
+        const a = cells[1 + i * 2] || '', b = cells[2 + i * 2] || '';
+        if (!!a !== !!b) { errors.push('Line ' + (index + 1) + ': ' + phase + ' needs both weapons.'); invalid = true; return; }
+        if (a && b) {
+          const first = lookup.get(normalize(a)), second = lookup.get(normalize(b));
+          if (!first || !second) { errors.push('Line ' + (index + 1) + ': unknown weapon in ' + phase + ': ' + [!first ? a : '', !second ? b : ''].filter(Boolean).join(', ')); invalid = true; return; }
+          latest = [first, second];
+        }
+        if (latest) phaseW[phase] = latest.slice();
+      });
+      if (!invalid) rows.push({name, key, phaseW, hasBuilds: Object.keys(phaseW).length > 0});
+    });
+    return {rows, errors};
+  }
+
+  function importMemberRows(box, assignSlots) {
+    const result = parseMemberRows(box.value);
+    if (result.errors.length) { alert('No changes made:\n' + result.errors.join('\n')); return; }
+    if (!result.rows.length) { toast(t('toast.noNames')); return; }
+    snapshot();
+    const existing = new Map(doc.members.map(m => [m.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase(), m]));
+    const slots = doc.teams.flatMap(tm => tm.players).filter(p => !memberOf(p));
+    let n = doc.members.reduce((mx, m) => Math.max(mx, +m.id.replace(/\D/g, '') || 0), 0), added = 0, assigned = 0;
+    result.rows.forEach(row => {
+      let member = existing.get(row.key);
+      if (!member) { member = {id: 'm' + (++n), name: row.name}; doc.members.push(member); existing.set(row.key, member); added++; }
+      if (row.hasBuilds) member.phaseW = {...(member.phaseW || {}), ...row.phaseW};
+      if (assignSlots && assigned < slots.length && !teamOfMember(member.id)) slots[assigned++].member = member.id;
+    });
+    box.value = '';
+    commit();
+    toast(assignSlots ? t('setup.assigned', {n: assigned, free: doc.members.filter(m => !teamOfMember(m.id)).length}) : t('toast.added', {n: added}));
   }
 
   // First-time guide: new players didn't know how to move pieces or change the step order (JubTse, 2026-11-21).
@@ -2640,33 +2693,10 @@
         break;
       }
       case 'paste-fill': {
-        const box=$('#setup-madd');
-        const names=new Map();
-        for(const part of box.value.split(/[\n,]+/)) {
-          const name=part.trim().slice(0,32);
-          if(name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(),name);
-        }
-        if(!names.size){toast(t('toast.noNames')); break;}
-        snapshot();
-        const existing=new Map(doc.members.map(m=>[m.name.toLowerCase(),m]));
-        const slots=doc.teams.flatMap(tm=>tm.players).filter(p=>!memberOf(p));
-        let n=doc.members.reduce((mx,m)=>Math.max(mx,+m.id.replace(/\D/g,'')||0),0), assigned=0;
-        for(const [key,name] of names){
-          const member=existing.get(key)||{id:'m'+(++n),name};
-          if(!existing.has(key)) doc.members.push(member);
-          if(assigned<slots.length&&!teamOfMember(member.id)) slots[assigned++].member=member.id;
-        }
-        box.value=''; commit();
-        toast(t('setup.assigned',{n:assigned,free:doc.members.filter(m=>!teamOfMember(m.id)).length})); break;
+        importMemberRows($('#setup-madd'), true); break;
       }
       case 'madd': {
-        const ta = $(el.dataset.src || '#madd-text'); const have = new Set(doc.members.map((x) => x.name.toLowerCase()));
-        const names = ta.value.split(/[\n,]+/).map((x) => x.trim()).filter((x) => x && !have.has(x.toLowerCase()) && (have.add(x.toLowerCase()), true));
-        if (!names.length) { toast(t('toast.noNames')); break; }
-        snapshot();
-        let n = doc.members.reduce((mx, x) => Math.max(mx, +x.id.replace(/\D/g, '') || 0), 0);
-        names.forEach((nm) => doc.members.push({ id: 'm' + (++n), name: nm.slice(0, 32) }));
-        ta.value=''; toast(t('toast.added', { n: names.length })); commit(); break;
+        importMemberRows($(el.dataset.src || '#madd-text'), false); break;
       }
       case 'autofill': {
         const free = doc.members.filter((mm) => !teamOfMember(mm.id)); if (!free.length) break;
