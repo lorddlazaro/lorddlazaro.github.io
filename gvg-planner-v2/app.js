@@ -73,15 +73,19 @@
   const memberLoadoutAt = (mm, idx) => {
     if (!mm) return [];
     const list = steps();
-    if (!list.length) return mm.w || [];
-    const i = clamp(Math.round(idx === undefined ? here() : idx), 0, list.length - 1);
-    const ph = phaseOfStep(list[i]);
-    if (ph && mm.phaseW && hasArts(mm.phaseW[ph])) return mm.phaseW[ph];
-    for (let j = i - 1; j >= 0; j--) {
-      const p2 = phaseOfStep(list[j]);
-      if (p2 && mm.phaseW && hasArts(mm.phaseW[p2])) return mm.phaseW[p2];
-    }
-    return mm.w || [];
+    const slot = doc.buildMode === 'slot' ? doc.teams.flatMap(tm => tm.players).find(p => p.member === mm.id) : null;
+    const resolve = source => {
+      if (!source) return null;
+      if (!list.length) return hasArts(source.w) ? source.w : null;
+      const i = clamp(Math.round(idx === undefined ? here() : idx), 0, list.length - 1);
+      for (let j = i; j >= 0; j--) {
+        const phase = phaseOfStep(list[j]);
+        if (phase && source.phaseW && hasArts(source.phaseW[phase])) return source.phaseW[phase];
+      }
+      return hasArts(source.w) ? source.w : null;
+    };
+    if (slot) { const loadout = resolve(slot); if (loadout) return loadout; }
+    return resolve(mm) || [];
   };
   const slugForArts = (w) => {
     const first = Array.isArray(w) ? w[0] : '';
@@ -2284,9 +2288,9 @@
   let setupOpen = false;
   const artName = (id) => { const a = ARTS[id]; return a ? (lang === 'en' ? a.en : a[lang]) : ''; };
   const classText = (mm) => artsOf(memberLoadoutAt(mm)).map(artName).join(' + ');
-  function artSelect(mm, i, phase) {
+  function artSelect(mm, i, phase, slotId) {
     const cur = (phase ? (mm.phaseW || {})[phase] || [] : mm.w || [])[i] || '';
-    return '<select class="field art" data-act="mart" data-phase="' + (phase || '') + '" data-id="' + mm.id + '" data-v="' + i + '" aria-label="' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '">' +
+    return '<select class="field art" data-act="mart" data-slot="' + (slotId || '') + '" data-phase="' + (phase || '') + '" data-id="' + mm.id + '" data-v="' + i + '" aria-label="' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '">' +
       '<option value="">' + esc(t(i ? 'setup.art2' : 'setup.art1')) + '</option>' +
       PATHS.map((p) => '<optgroup label="' + esc(lang === 'en' ? p.en : p[lang]) + '">' + p.arts.map(([id]) =>
         '<option value="' + id + '"' + (cur === id ? ' selected' : '') + '>' + esc(artName(id)) + '</option>').join('') + '</optgroup>').join('') + '</select>';
@@ -2310,7 +2314,8 @@
     const guardCount=GUARD_BWS.reduce((n,b)=>n+guards()[b].filter(Boolean).length,0);
     let h = '<datalist id="member-names">' + doc.members.map((mm) => '<option value="' + esc(mm.name) + '">').join('') + '</datalist>' +
       '<div class="roster-summary"><strong>'+esc(t('setup.status',{n:filled,left:30-filled,free}))+'</strong>'+
-      '<button class="btn danger" data-act="clear-slots"'+(filled?'':' disabled')+'>'+esc(t('setup.all'))+'</button></div>'+
+      '<button class="btn danger" data-act="clear-slots"'+(filled?'':' disabled')+'>'+esc(t('setup.all'))+'</button><button class="btn danger" data-act="clear-members"'+(doc.members.length?'':' disabled')+'>Clear Members</button></div>'+
+      '<label>Builds tied to <select class="field" data-act="build-mode"><option value="member"'+(doc.buildMode !== 'slot'?' selected':'')+'>Member</option><option value="slot"'+(doc.buildMode === 'slot'?' selected':'')+'>Slot</option></select></label>'+
       (free?'<details class="bench"'+(benchOpen?' open':'')+'><summary>'+esc(t('setup.unassigned'))+' · '+free+'</summary><p>'+bench.map(m=>esc(m.name)).join(' · ')+'</p></details>':'')+
       '<div class="setup-tools"><textarea class="field" id="setup-madd" rows="2" placeholder="' + esc(t('ph.addMembers')) + '"></textarea>' +
       '<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn primary" data-act="paste-fill">'+esc(t('setup.paste'))+'</button><button class="btn" data-act="madd" data-src="#setup-madd">' + esc(t('btn.addMembers')) + '</button>' +
@@ -2330,11 +2335,12 @@
         (assigned<5?'<small>'+esc(t('setup.missing',{n:5-assigned}))+'</small>':'')+'</div>';
       tm.players.forEach((p, i) => {
         const mm = memberOf(p);
+        const buildOwner = doc.buildMode === 'slot' ? p : mm;
         h += '<div class="srow"><div class="srow-a"><b class="snum">' + (i + 1) + '</b>' +
           '<input class="field" list="member-names" data-act="setup-name" data-id="' + p.id + '" value="' + esc(mm ? mm.name : '') + '" placeholder="' + esc(t('setup.namePh')) + '" aria-label="' + esc(t('aria.slot')) + ' ' + (i + 1) + '" maxlength="32">' +
           '<span class="roles">' + ROLE_KEYS.map((r) => '<button class="role-btn' + (mm && mm.role === r ? ' on' : '') + '" data-act="mrole" data-id="' + (mm ? mm.id : '') + '" data-v="' + r + '"' + (mm ? '' : ' disabled') + ' title="' + esc(t('role.' + r)) + '" aria-label="' + esc(t('role.' + r)) + '">' + roleIcon(r, 18) + '</button>').join('') + (mm ? classBtnHtml(mm, 18) : '') + '</span></div>' +
-          (mm ? '<div class="srow-b"><strong>Default</strong>' + buildIconFromArts(mm.w, 20) + artSelect(mm, 0) + artSelect(mm, 1) + '</div>' +
-            PHASES.map(ph => '<div class="srow-b"><strong>' + esc(phaseLabel(ph)) + '</strong>' + buildIconFromArts((mm.phaseW || {})[ph], 20) + artSelect(mm, 0, ph) + artSelect(mm, 1, ph) + '</div>').join('') : '') + '</div>';
+          (buildOwner ? '<div class="srow-b"><strong>Default</strong>' + buildIconFromArts(buildOwner.w, 20) + artSelect(buildOwner, 0, '', doc.buildMode === 'slot' ? p.id : '') + artSelect(buildOwner, 1, '', doc.buildMode === 'slot' ? p.id : '') + '</div>' +
+            PHASES.map(ph => '<div class="srow-b"><strong>' + esc(phaseLabel(ph)) + '</strong>' + buildIconFromArts((buildOwner.phaseW || {})[ph], 20) + artSelect(buildOwner, 0, ph, doc.buildMode === 'slot' ? p.id : '') + artSelect(buildOwner, 1, ph, doc.buildMode === 'slot' ? p.id : '') + '</div>').join('') : '') + '</div>';
       });
       h += '</section>';
     });
@@ -2541,6 +2547,13 @@
           snapshot();
           for(const tm of doc.teams) for(const p of tm.players) p.member=null;
           focusId=''; commit();
+        }); break;
+      case 'clear-members':
+        ask('Remove all members and clear their assignments? Plans, map placements, and slot builds will stay unchanged.', 'Clear Members').then(yes => {
+          if (!yes) return;
+          stop(); snapshot();
+          doc.teams.forEach(tm => tm.players.forEach(p => { p.member = null; }));
+          doc.members = []; focusId = ''; sel = null; commit();
         }); break;
       case 'menu': openMenu = openMenu === v ? '' : v; renderTop(); break;
       case 'speed-set': speed = v; saveView(); renderMenuPop(); break;
@@ -2759,7 +2772,8 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target, act = el.dataset.act;
-    if (act === 'step-phase') { snapshot(); step().phase = PHASES.includes(el.value) ? el.value : ''; commit(); }
+    if (act === 'build-mode') { snapshot(); doc.buildMode = el.value === 'slot' ? 'slot' : 'member'; commit(); }
+    else if (act === 'step-phase') { snapshot(); step().phase = PHASES.includes(el.value) ? el.value : ''; commit(); }
     else if (act === 'focus') { stop(); focusId = el.value; sel=null; sendTeam=null; tool='select'; render(); }
     else if (act === 'speed') speed = el.value;
     else if (act === 'setup-name') setSlotName(el.dataset.id, el.value);
@@ -2781,7 +2795,7 @@
     }
     else if (act === 'guard') setGuard(el.dataset.id, +el.dataset.v, el.value);
     else if (act === 'mart') {
-      const mm = doc.members.find((x) => x.id === el.dataset.id); if (!mm) return;
+      const mm = el.dataset.slot ? doc.teams.flatMap(tm => tm.players).find(p => p.id === el.dataset.slot) : doc.members.find((x) => x.id === el.dataset.id); if (!mm) return;
       snapshot();
       const ph = el.dataset.phase;
       if (PHASES.includes(ph)) {
@@ -2883,6 +2897,20 @@
       }
       const shared = d.kind === 'plan';
       const next = shared ? upgrade(GVG_FILES.append(doc, d, uid('plan'))) : GVG_FILES.restore(upgrade(d));
+      if (shared && d.buildMode === 'slot') {
+        const incoming = GVG_FILES.restore({...d, kind:'backup'});
+        const replace = await ask('This plan includes slot builds. Replace your current slot builds and switch to slot mode?', 'Import slot builds');
+        if (replace) {
+          next.teams = next.teams.map((tm, i) => ({...tm, players: tm.players.map((p, j) => {
+            const source = incoming.teams[i].players[j];
+            const updated = {...p}; delete updated.w; delete updated.phaseW;
+            if (source.w) updated.w = copy(source.w);
+            if (source.phaseW) updated.phaseW = copy(source.phaseW);
+            return updated;
+          })}));
+          next.buildMode = 'slot';
+        }
+      }
       if(firstVisit) {
         $('#start').close();
         if(shared) {next.plans.shift(); next.active=0;}

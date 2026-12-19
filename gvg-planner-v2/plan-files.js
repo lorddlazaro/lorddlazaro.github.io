@@ -103,13 +103,22 @@ window.GVG_FILES = (() => {
     }
     return [...used].map(key => ({id:key,name:'Enemy '+key.slice(1)}));
   }
+  function slotBuild(p) {
+    const result = {};
+    const weapons = w => { requireValue(Array.isArray(w) && w.length <= 2); return w.map(a => { requireValue(!a || (typeof a === 'string' && Object.hasOwn(window.GVG.ARTS, a))); return a || ''; }); };
+    if (p.w) result.w = weapons(p.w);
+    if (p.phaseW) result.phaseW = Object.fromEntries(Object.entries(p.phaseW).map(([phase, w]) => {
+      requireValue(['jungle','boss','bulwark','goose','tree'].includes(phase)); return [phase, weapons(w)];
+    }));
+    return result;
+  }
   function share(doc) {
     const plan = strategy(doc.plans[doc.active]);
     const teams = doc.teams.map((tm,i) => ({
       id:'t'+(i+1), name:'Team '+(i+1), color:window.GVG.TEAM_COLORS[i], linked:true,
-      players:tm.players.map((_,j) => ({id:'p'+(5*i+j+1),member:null})),
+      players:tm.players.map((p,j) => ({id:'p'+(5*i+j+1),member:null,...slotBuild(p)})),
     }));
-    return {v:2,kind:'plan',active:0,plans:[plan],teams,members:[],enemies:enemies(plan)};
+    return {v:2,kind:'plan',active:0,plans:[plan],teams,members:[],enemies:enemies(plan),buildMode:doc.buildMode === 'slot' ? 'slot' : 'member'};
   }
   function append(doc, file, newId) {
     requireValue(file.v === 2 && file.kind === 'plan' && file.plans.length === 1);
@@ -163,6 +172,7 @@ window.GVG_FILES = (() => {
       tm.players.forEach((p,j) => {
         requireValue(p.id === 'p'+(i*5+j+1));
         if (p.member) id(p.member);
+        slotBuild(p);
       });
     });
     for (const member of file.members) {
@@ -172,7 +182,8 @@ window.GVG_FILES = (() => {
     file.enemies.forEach(e => { requireValue(enemy(id(e.id))); string(e.name); });
     const active = file.active ?? 0;
     requireValue(Number.isInteger(active) && active >= 0 && active < file.plans.length);
-    return {v:2,active,plans:file.plans.map(pl=>strategy(pl,true)),teams:file.teams,members:file.members,enemies:file.enemies};
+    requireValue(!file.buildMode || ['member','slot'].includes(file.buildMode));
+    return {v:2,active,plans:file.plans.map(pl=>strategy(pl,true)),teams:file.teams,members:file.members,enemies:file.enemies,buildMode:file.buildMode || 'member'};
   }
   return {share,guild,openGuild,append,restore};
 })();
