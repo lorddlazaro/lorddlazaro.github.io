@@ -196,6 +196,7 @@
   }
   let lang = I18N.detect();
   let tool = 'select', arrowColor = ARROW_COLORS[0], showNames = true, showMoves = true;
+  let markerSize = 1;
   let showTeams = window.matchMedia('(max-width: 680px), (max-width: 980px) and (max-height: 520px)').matches;
   // Tips (the grey help lines in the panels) show on the first 3 visits, then hide to keep the panels short
   // (JubTse, 2026-11-22: "the UI could simplify it"). The More menu turns them back on.
@@ -204,6 +205,7 @@
     const v = JSON.parse(localStorage.getItem('wgm.gvg.view') || '{}');
     if (typeof v.teams === 'boolean') showTeams = v.teams;
     if (typeof v.names === 'boolean') showNames = v.names;
+    if (typeof v.markerSize === 'number' && Number.isFinite(v.markerSize)) markerSize = Math.max(0.1, Math.min(1.5, v.markerSize));
     if (typeof v.moves === 'boolean') showMoves = v.moves;
     if (typeof v.tips === 'boolean') tipsPref = v.tips;
     if (typeof v.visits === 'number') visits = v.visits;
@@ -211,7 +213,7 @@
     if (typeof v.roads === 'boolean') followRoads = v.roads;
     if (I18N.DICT[v.lang]) lang = v.lang;
   } catch (e) { /* ignore */ }
-  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
+  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
   visits++; saveView();
   const showTips = () => (tipsPref != null ? tipsPref : visits <= 3);
   const tip = (html, style) => (showTips() ? '<p class="hint"' + (style ? ' style="' + style + '"' : '') + '>' + html + '</p>' : '');
@@ -1008,12 +1010,20 @@
   }
   const xMark = (x, y, r) => '<path d="M' + (x - r) + ' ' + (y - r) + ' l' + 2 * r + ' ' + 2 * r + ' m0 ' + -2 * r + ' l' + -2 * r + ' ' + 2 * r + '" stroke="#111" stroke-width="4" stroke-linecap="round"/>';
 
+  const markerTextContext = document.createElement('canvas').getContext('2d');
   function boardSvg(o) {
     o = o || {};
     const s = S, i0 = clamp(Math.floor(s + 1e-9), 0, steps().length - 1), f = s - i0, out = [];
     const isSel = (k, id) => !o.exporting && sel && sel.k === k && sel.id === id;
     const fid = o.exporting ? '' : focusId;
     const teamView = showTeams && !fid; // "View as player" always shows players
+    const names = [];
+    const markerLabel = (x, y, scale, text, size, maxWidth, opacity) => {
+      if (markerTextContext) markerTextContext.font = '700 ' + size + 'px "Segoe UI", sans-serif';
+      const width = markerTextContext ? markerTextContext.measureText(text).width : textW(text, size);
+      const fitted = Math.min(size, size * maxWidth / Math.max(maxWidth, width));
+      names.push('<g pointer-events="none" font-family="Segoe UI, sans-serif" transform="translate(' + x + ' ' + y + ') scale(' + scale + ')"' + (opacity ? ' opacity="' + opacity + '"' : '') + '>' + label(0, 28, text, fitted) + '</g>');
+    };
     // Keep the same board coordinates and terrain for editing and image export.
     out.push('<defs><clipPath id="mapclip"><rect x="9" y="9" width="' + (W - 18) + '" height="' + (H - 18) + '" rx="16"/></clipPath>' + (ICONS ? ICONS.defs : '') + '</defs>' +
       '<rect width="' + W + '" height="' + H + '" rx="18" fill="' + '#19262e' + '"/>' +
@@ -1127,7 +1137,7 @@
       const tokMem = info.kind === 'player' ? memberForToken(id) : null;
       const classOn = usesClassIcon(tokMem, stepIdx);
       const roleMarker = !o.exporting && (info.role || classOn) && (showNames || focus || near);
-      let g = '<g data-k="token" data-id="' + id + '" transform="translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ')"' + (dim ? ' opacity="0.28"' : down ? ' opacity="0.55"' : '') + '>' +
+      let g = '<g data-k="token" data-id="' + id + '" transform="translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ') scale(' + markerSize + ')"' + (dim ? ' opacity="0.28"' : down ? ' opacity="0.55"' : '') + '>' +
         (o.exporting ? '' : '<title>' + esc(info.name) + '</title>');
       if (focus) g += '<circle r="30" fill="rgba(253,224,71,0.25)" stroke="#fde047" stroke-width="3"/>';
       else if (ring) g += '<circle r="22" fill="none" stroke="#fde047" stroke-width="3.5"/>';
@@ -1151,12 +1161,13 @@
       if (info.kind === 'player' && !classOn) {
         g += classBadgeSvg(tokMem, -12, -12, 8.5, stepIdx);
       }
-      if (showNames || focus || near) g += label(0, 33, focus ? info.name + ' ' + t('board.you') : near ? info.name : shortName(info.name, 12.5), focus ? 15 : near ? 13.5 : 12.5);
+      if (showNames || focus || near) markerLabel(p[0], p[1], markerSize, focus ? info.name + ' ' + t('board.you') : info.name, focus ? 15 : near ? 13.5 : 12.5, 62, dim ? '0.28' : down ? '0.55' : '');
       out.push(g + '</g>');
     });
 
     // Keep team markers legible on small boards. Never scale the map coordinates or exported positions.
-    const teamScale = o.view ? clamp(.68 / o.view.s, 1, 1.8) : 1;
+    const baseTeamScale = o.view ? clamp(.68 / o.view.s, 1, 1.8) : 1;
+    const teamScale = baseTeamScale * markerSize;
     const teamTransform = c => 'translate(' + c[0].toFixed(1) + ' ' + c[1].toFixed(1) + ') scale(' + teamScale + ')';
     // team view: one marker per team, in the middle of its players on the map
     if (teamView) doc.teams.forEach((tm, ti) => {
@@ -1169,8 +1180,8 @@
         '<circle r="23" fill="' + tm.color + '" stroke="#fff" stroke-width="3"/>' +
         '<text y="6.5" text-anchor="middle" font-size="18" font-weight="800" fill="#fff" stroke="rgba(0,0,0,0.45)" stroke-width="2" paint-order="stroke">T' + (ti + 1) + '</text>' +
         '<g transform="translate(18 -18)"><circle r="10.5" fill="#111" stroke="#fff" stroke-width="1.5"/><text y="4" text-anchor="middle" font-size="11.5" font-weight="800" fill="' + (up < onMap.length ? '#fca5a5' : '#fff') + '">' + up + '</text></g>' +
-        (teamScale > 1.5 ? '<title>' + esc(teamName(tm)) + '</title>' :
-          label(0, 42, teamName(tm), 14) + teamRolesSvg(tm, 60)) + '</g>');
+        (baseTeamScale > 1.5 ? '<title>' + esc(teamName(tm)) + '</title>' : teamRolesSvg(tm, 55)) + '</g>');
+      if (baseTeamScale <= 1.5) markerLabel(c[0], c[1], teamScale, teamName(tm), 14, 92);
     });
     // and one per Bulwark guard squad, with a tower in the middle
     if (teamView) squads().forEach((u) => {
@@ -1181,7 +1192,8 @@
         (isSel('team', u.id) ? '<circle r="29" fill="none" stroke="#fde047" stroke-width="3.5"/>' : '') +
         '<circle r="21" fill="#dbeafe" stroke="' + u.color + '" stroke-width="3.5"/>' + (useIcon('bulwark-blue', 0, 0, 28) || '<path d="M-7 8 V-2 L0 -9 L7 -2 V8 Z" fill="' + u.color + '"/>') +
         '<g transform="translate(16 -16)"><circle r="10" fill="#111" stroke="#fff" stroke-width="1.5"/><text y="4" text-anchor="middle" font-size="11" font-weight="800" fill="' + (up < onMap.length ? '#fca5a5' : '#fff') + '">' + up + '</text></g>' +
-        label(0, 38, u.name, 13) + '</g>');
+        '</g>');
+      markerLabel(c[0], c[1], teamScale, u.name, 13, 84);
     });
 
     // trees on top of tokens
@@ -1206,6 +1218,9 @@
         '<rect x="0" y="-15" width="' + w + '" height="28" rx="7" fill="rgba(17,19,24,0.86)" stroke="' + (isSel('note', n.id) ? '#fde047' : '#facc15') + '" stroke-width="' + (isSel('note', n.id) ? 3 : 1.5) + '"/>' +
         '<text x="8" y="5" font-size="14.5" font-weight="600" fill="#fff">' + esc(n.text) + '</text></g>');
     });
+
+    // Draw names after map objects so other markers cannot cover them.
+    out.push(names.join(''));
 
     // Everything below is the overlay (credit, role key, step box, events). When the map is zoomed it stays in the
     // visible part of the map at its normal screen size: FW x FH is that part in overlay units.
@@ -1368,6 +1383,7 @@
     const seg = (label, items) => '<div class="mi-row"><span>' + esc(label) + '</span><div class="seg">' + items + '</div></div>';
     if (openMenu === 'view') {
       pop.innerHTML = check('teams', t('btn.teamView') + ' (T)', showTeams, t('btn.teamViewTitle')) + check('moves', t('btn.moves'), showMoves, t('btn.movesTitle')) + check('names', t('btn.names'), showNames) +
+        '<label class="mi-row"><span>Marker size <output id="marker-size-value">' + Math.round(markerSize * 100) + '%</output></span><input type="range" data-act="marker-size" aria-label="Marker size" min="10" max="150" step="5" value="' + Math.round(markerSize * 100) + '"></label>' +
         (ROADS ? check('roads', t('menu.roads'), followRoads, t('menu.roadsTitle')) : '');
     } else {
       pop.innerHTML =
@@ -2757,6 +2773,11 @@
   document.addEventListener('input', (e) => {
     const el = e.target, act = el.dataset.act, id = el.dataset.id; if (!act) return;
     const val = el.value;
+    if (act === 'marker-size') {
+      markerSize = Math.max(0.1, Math.min(1.5, Number(val) / 100));
+      const output = $('#marker-size-value'); if (output) output.textContent = Math.round(markerSize * 100) + '%';
+      saveView(); renderBoard(); return;
+    }
     if (act === 'mname') { const mm = doc.members.find((x) => x.id === id); if (mm) mm.name = val.slice(0, 32); }
     else if (act === 'tname') doc.teams.find((x) => x.id === id).name = val;
     else if (act === 'ename') doc.enemies.find((x) => x.id === id).name = val;
