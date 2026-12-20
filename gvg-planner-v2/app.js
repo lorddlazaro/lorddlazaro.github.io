@@ -1975,24 +1975,8 @@
   function branchOverviewHtml() {
     const pl = plan();
     if (!pl.steps.some(st => (st.children || []).length > 1)) return '';
-    const graph = window.GVG_STEP_GRAPH.inspect(pl.steps), depth = new Map([[graph.root, 0]]), remaining = new Map();
-    graph.incoming.forEach((parents, id) => remaining.set(id, parents.length));
-    const queue = [graph.root];
-    while (queue.length) {
-      const id = queue.shift();
-      for (const child of graph.byId.get(id).children) {
-        depth.set(child, Math.max(depth.get(child) || 0, depth.get(id) + 1));
-        remaining.set(child, remaining.get(child) - 1);
-        if (!remaining.get(child)) queue.push(child);
-      }
-    }
-    const rows = new Map(); let nextRow = 0;
-    function place(id, row) {
-      if (rows.has(id)) return;
-      rows.set(id, row);
-      graph.byId.get(id).children.forEach((child, i) => place(child, i ? ++nextRow : row));
-    }
-    place(graph.root, 0);
+    const graph = window.GVG_STEP_GRAPH.inspect(pl.steps);
+    const { depth, rows, rowCount } = window.GVG_STEP_GRAPH.layout(graph);
     const columnWidths = Array(Math.max(...depth.values()) + 1).fill(120);
     if (markerTextContext) markerTextContext.font = '550 14px Manrope, system-ui, sans-serif';
     pl.steps.forEach(st => {
@@ -2002,7 +1986,7 @@
     });
     const offsets = []; let width = 0;
     columnWidths.forEach(w => { offsets.push(width); width += w + 25; });
-    const height = (nextRow + 1) * 34;
+    const height = rowCount * 34;
     const x = id => offsets[depth.get(id)], y = id => rows.get(id) * 34;
     const active = new Set(pl.path), activeEdges = new Set(pl.path.slice(1).map((id, i) => pl.path[i] + '\0' + id));
     let edges = '';

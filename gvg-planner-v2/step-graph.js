@@ -42,6 +42,40 @@
       new Set(path).size === path.length;
   }
 
+  // Place nodes in topological columns, reusing rows that are free in each column.
+  // Reserve intermediate cells for edges that jump over columns so a node does not hide them.
+  function layout(graph) {
+    const depth = new Map([[graph.root, 0]]), remaining = new Map(), order = [];
+    graph.incoming.forEach((parents, id) => remaining.set(id, parents.length));
+    const queue = [graph.root];
+    while (queue.length) {
+      const id = queue.shift(); order.push(id);
+      for (const child of graph.byId.get(id).children) {
+        depth.set(child, Math.max(depth.get(child) || 0, depth.get(id) + 1));
+        remaining.set(child, remaining.get(child) - 1);
+        if (!remaining.get(child)) queue.push(child);
+      }
+    }
+    order.sort((a, b) => depth.get(a) - depth.get(b));
+    const rows = new Map(), occupied = new Map(); let maxRow = 0;
+    const cells = column => { if (!occupied.has(column)) occupied.set(column, new Set()); return occupied.get(column); };
+    for (const id of order) {
+      const column = depth.get(id), parents = graph.incoming.get(id);
+      const preferred = parents.length ? rows.get(parents[0]) : 0;
+      let row = preferred;
+      if (cells(column).has(row)) {
+        const choices = Array.from({length:maxRow + 2}, (_, i) => i).filter(i => !cells(column).has(i));
+        choices.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || a - b);
+        row = choices[0];
+      }
+      rows.set(id, row); cells(column).add(row); maxRow = Math.max(maxRow, row);
+      for (const child of graph.byId.get(id).children) {
+        for (let c = column + 1; c < depth.get(child); c++) cells(c).add(row);
+      }
+    }
+    return { depth, rows, rowCount: maxRow + 1 };
+  }
+
   // Legacy plans are copied before links are added; the original snapshots are untouched.
   function migrate(plan) {
     if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) throw new Error('A plan must contain steps.');
@@ -204,5 +238,5 @@
     visit(start);
   }
 
-  return { inspect, validPath, migrate, completePath, chooseEdge, canConnect, connect, disconnect, removeStep, swapAdjacent, moveToLeaf, moveBefore, pathTo, propagate };
+  return { inspect, validPath, layout, migrate, completePath, chooseEdge, canConnect, connect, disconnect, removeStep, swapAdjacent, moveToLeaf, moveBefore, pathTo, propagate };
 });

@@ -9,6 +9,19 @@ const steps = [
   { id: 'end', children: [] },
 ];
 const g = graph.inspect(steps);
+const compact = graph.layout(graph.inspect([
+  {id:'r',children:['a','b']},{id:'a',children:['c','d']},{id:'b',children:[]},
+  {id:'c',children:['e','f']},{id:'d',children:[]},{id:'e',children:[]},{id:'f',children:[]},
+]));
+assert.equal(compact.rows.get('a'), 0);
+assert.equal(compact.rows.get('b'), 1); // Later branches must not push this sibling down.
+assert.equal(compact.rowCount, 2); // Reuse rows in columns where earlier branches have ended.
+const longEdge = graph.layout(graph.inspect([
+  {id:'r',children:['a','b']},{id:'a',children:['c']},{id:'b',children:['j']},
+  {id:'c',children:['j']},{id:'j',children:[]},
+]));
+assert.equal(longEdge.depth.get('j'), 3);
+assert.notEqual(longEdge.rows.get('c'), longEdge.rows.get('b')); // The long edge remains visible.
 assert.deepEqual(g.incoming.get('join'), ['a', 'b']);
 assert(graph.validPath(g, ['start', 'a', 'join', 'end']));
 assert(graph.validPath(g, ['start', 'b', 'join', 'end']));
