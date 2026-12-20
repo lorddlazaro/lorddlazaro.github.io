@@ -1013,6 +1013,18 @@
   const xMark = (x, y, r) => '<path d="M' + (x - r) + ' ' + (y - r) + ' l' + 2 * r + ' ' + 2 * r + ' m0 ' + -2 * r + ' l' + -2 * r + ' ' + 2 * r + '" stroke="#111" stroke-width="4" stroke-linecap="round"/>';
 
   const markerTextContext = document.createElement('canvas').getContext('2d');
+  const laserTrail = [];
+  let laserFrame = 0;
+  function animateLaser() {
+    if (laserFrame) return;
+    const tick = () => {
+      const now = performance.now();
+      while (laserTrail.length && now - laserTrail[0].time >= 1000) laserTrail.shift();
+      renderBoard();
+      laserFrame = laserTrail.length ? requestAnimationFrame(tick) : 0;
+    };
+    laserFrame = requestAnimationFrame(tick);
+  }
   function boardSvg(o) {
     o = o || {};
     const s = S, i0 = clamp(Math.floor(s + 1e-9), 0, steps().length - 1), f = s - i0, out = [];
@@ -1229,8 +1241,15 @@
 
     // Draw names after map objects so other markers cannot cover them.
     out.push(names.join(''));
-    if (!o.exporting && drag && drag.kind === 'laser') {
-      out.push('<g pointer-events="none" transform="translate(' + drag.at[0] + ' ' + drag.at[1] + ')"><circle r="18" fill="#ff3b4f" opacity="0.25"/><circle r="8" fill="#ff263d" stroke="#fff" stroke-width="2"/><circle r="2.5" fill="#fff"/></g>');
+    if (!o.exporting) {
+      const now = performance.now();
+      for (let i = 1; i < laserTrail.length; i++) {
+        const a = laserTrail[i - 1], b = laserTrail[i];
+        if (a.stroke !== b.stroke) continue;
+        const opacity = Math.max(0, 1 - (now - b.time) / 1000);
+        out.push('<path pointer-events="none" d="M' + a.x + ' ' + a.y + ' L' + b.x + ' ' + b.y + '" fill="none" stroke="#ff263d" stroke-width="7" stroke-linecap="round" opacity="' + opacity.toFixed(2) + '"/>');
+      }
+      if (drag && drag.kind === 'laser') out.push('<g pointer-events="none" transform="translate(' + drag.at[0] + ' ' + drag.at[1] + ')"><circle r="18" fill="#ff3b4f" opacity="0.25"/><circle r="8" fill="#ff263d" stroke="#fff" stroke-width="2"/><circle r="2.5" fill="#fff"/></g>');
     }
 
     // Everything below is the overlay (credit, role key, step box, events). When the map is zoomed it stays in the
@@ -2098,7 +2117,7 @@
     if (touches.size > 2 || pinch) return;
     stop();
     const p = toBoard(e);
-    if (tool === 'laser') { drag = { kind: 'laser', at: p }; renderBoard(); return; }
+    if (tool === 'laser') { const stroke = {}; drag = { kind: 'laser', at: p, stroke }; laserTrail.push({ x: p[0], y: p[1], time: performance.now(), stroke }); animateLaser(); renderBoard(); return; }
     const hit = e.target.closest('[data-k]');
     let k = hit && hit.dataset.k, id = hit && hit.dataset.id;
     if (!k && tool === 'select' && e.pointerType !== 'mouse') {
@@ -2147,7 +2166,7 @@
       renderBoard(); return;
     }
     const p = toBoard(e);
-    if (drag.kind === 'laser') { drag.at = p; renderBoard(); return; }
+    if (drag.kind === 'laser') { drag.at = p; laserTrail.push({ x: p[0], y: p[1], time: performance.now(), stroke: drag.stroke }); animateLaser(); renderBoard(); return; }
     if (drag.kind === 'arrow-draft') { drag.b = p; renderBoard(); return; }
     if (drag.kind==='place-prop') { drag.at=p; return; }
     if (drag.kind === 'draw') {
