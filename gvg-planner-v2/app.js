@@ -233,6 +233,7 @@
   let doc = loadDoc();
   const canExport = !!window.GVG_ACCESS?.canExport;
   let firstVisit = !doc, preview = null;
+  let branchExpanded = false;
   if (!doc) doc = GVG.emptyDoc(t);
   let S = 0; // where we are: a step index, fractional while pieces are moving
   let anim = null, last = 0;
@@ -1974,7 +1975,7 @@
   // One node per step, with columns based on the longest path from the root.
   function branchOverviewHtml() {
     const pl = plan();
-    if (!pl.steps.some(st => (st.children || []).length > 1)) return '';
+    if (!pl.steps.some(st => (st.children || []).length > 1)) { branchExpanded = false; return ''; }
     const graph = window.GVG_STEP_GRAPH.inspect(pl.steps);
     const { depth, rows, rowCount } = window.GVG_STEP_GRAPH.layout(graph);
     const columnWidths = Array(Math.max(...depth.values()) + 1).fill(120);
@@ -1994,12 +1995,25 @@
       const x1 = x(st.id) + columnWidths[depth.get(st.id)], y1 = y(st.id) + 15, x2 = x(child), y2 = y(child) + 15;
       edges += '<path class="branch-edge' + (activeEdges.has(st.id + '\0' + child) ? ' on' : '') + '" d="M' + x1 + ' ' + y1 + ' C' + (x1 + 12) + ' ' + y1 + ' ' + (x2 - 12) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"/>';
     }));
-    return '<div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
+    return '<section class="branch-viewer' + (branchExpanded ? ' expanded' : '') + '" aria-label="Branch viewer"><div class="branch-viewer-head"><span>Branch viewer' + (branchExpanded ? ' · fitted to screen' : '') + '</span><button class="btn" data-act="branch-expand" aria-expanded="' + branchExpanded + '">' + (branchExpanded ? 'Close' : 'Expand') + '</button></div><div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
       pl.steps.map(st => {
         const name = st.label || st.id;
         return '<button class="branch-route-step' + (active.has(st.id) ? ' on' : '') + '" style="left:' + x(st.id) + 'px;top:' + y(st.id) + 'px;width:' + columnWidths[depth.get(st.id)] + 'px" data-act="graph-node-go" data-id="' + esc(st.id) + '" data-step-insert="' + esc(st.id) + '" title="' + esc(name) + ' — drop a step to insert before this step">' + esc(name) + '</button>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div></div></section>';
   }
+
+  function fitExpandedBranch() {
+    if (!branchExpanded) return;
+    const viewport = $('.branch-viewer.expanded .branch-overview'), graph = viewport?.querySelector('.branch-graph');
+    if (!viewport || !graph) return;
+    const width = parseFloat(graph.style.width), height = parseFloat(graph.style.height);
+    if (!(width > 0 && height > 0 && viewport.clientWidth > 0 && viewport.clientHeight > 0)) return;
+    const scale = Math.min(1, viewport.clientWidth / width, viewport.clientHeight / height);
+    graph.style.transform = 'scale(' + scale + ')';
+    graph.style.marginLeft = Math.max(0, (viewport.clientWidth - width * scale) / 2) + 'px';
+    graph.style.marginTop = Math.max(0, (viewport.clientHeight - height * scale) / 2) + 'px';
+  }
+  window.addEventListener('resize', fitExpandedBranch);
 
   function renderTimeline() {
     const k = here(), n = steps().length;
@@ -2023,6 +2037,7 @@
       '<button class="clock" data-act="sheet" data-v="inspector" title="' + esc(t('sheet.details')) + '"><b id="clock">' + esc(t('clock.step', { k: k + 1, n })) + '</b><span id="phase">' + esc(step().label) + '</span></button></div>' +
       '<div class="tl-right"><div class="branches" id="branches">' + branchHtml() + '</div>' + branchOverviewHtml() + '<div class="step-track"><div class="steps" id="steps">' + chips + '</div><button class="stp add" data-act="add-step" title="' + esc(t('title.addStep')) + '">' + esc(t('btn.addStep')) + '</button></div>' +
       scrubHtml() + '</div>';
+    fitExpandedBranch();
     // keep the current step in view inside the chip row (scrollIntoView would also scroll the page on phones)
     const on = $('#steps .stp.on'), row = $('#steps');
     if (on && row) {
@@ -2934,6 +2949,7 @@
         } else goBranch(id);
         break;
       }
+      case 'branch-expand': branchExpanded = !branchExpanded; renderTimeline(); break;
       case 'overview-go': {
         try {
           const path = JSON.parse(decodeURIComponent(el.dataset.route));
@@ -3243,6 +3259,7 @@
   // keyboard
   document.addEventListener('keydown', (e) => {
     if ($('#start').open || $('.modal')) return;
+    if (branchExpanded && e.key === 'Escape') { branchExpanded = false; renderTimeline(); return; }
     if(e.key==='Enter' && e.target.id==='brief-clock') { e.preventDefault(); e.target.blur(); return; }
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
     const mod = e.ctrlKey || e.metaKey;

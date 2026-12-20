@@ -657,8 +657,14 @@ select option, select optgroup { background:var(--panel); color:var(--text); }
 .branch-chip:hover { color: var(--text); border-color: var(--accent); }
 .branch-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .branch-chip.add { border-style: dashed; color: var(--accent); }
+.branch-viewer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+.branch-viewer-head .btn { padding: 2px 8px; font-size: 11px; }
 .branch-overview { overflow: auto; max-height: 110px; padding: 3px 0; }
-.branch-graph { position: relative; }
+.branch-viewer.expanded { position: fixed; inset: 12px; z-index: 74; display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 0 0 100vmax #000a, var(--shadow); }
+.branch-viewer.expanded .branch-viewer-head { font-size: 14px; padding-bottom: 8px; }
+.branch-viewer.expanded .branch-viewer-head .btn { padding: 6px 12px; font-size: 13px; }
+.branch-viewer.expanded .branch-overview { flex: 1; min-height: 0; max-height: none; overflow: hidden; padding: 0; }
+.branch-graph { position: relative; transform-origin: top left; }
 .branch-graph svg { position: absolute; left: 0; top: 0; pointer-events: none; }
 .branch-edge { fill: none; stroke: var(--line); stroke-width: 2; }
 .branch-edge.on { stroke: var(--accent); stroke-width: 3; }
