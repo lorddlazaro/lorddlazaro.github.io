@@ -2019,8 +2019,8 @@
 
   function renderTimeline() {
     const k = here(), n = steps().length;
-    const timeline = $('#timeline'), planId = plan().id, currentId = steps()[k].id;
-    const previousPlan = timeline.dataset.planId, previousStep = timeline.dataset.activeStep;
+    const timeline = $('#timeline'), planId = plan().id;
+    const previousPlan = timeline.dataset.planId;
     const previousStepsScroll = previousPlan === planId ? ($('#steps')?.scrollLeft || 0) : 0;
     const oldViewer = timeline.querySelector('.branch-viewer');
     const oldBranch = oldViewer?.querySelector('.branch-overview');
@@ -2047,23 +2047,13 @@
       '<button class="clock" data-act="sheet" data-v="inspector" title="' + esc(t('sheet.details')) + '"><b id="clock">' + esc(t('clock.step', { k: k + 1, n })) + '</b><span id="phase">' + esc(step().label) + '</span></button></div>' +
       '<div class="tl-right"><div class="branches" id="branches">' + branchHtml() + '</div>' + branchOverviewHtml() + '<div class="step-track"><div class="steps" id="steps">' + chips + '</div><button class="stp add" data-act="add-step" title="' + esc(t('title.addStep')) + '">' + esc(t('btn.addStep')) + '</button></div>' +
       scrubHtml() + '</div>';
-    timeline.dataset.planId = planId; timeline.dataset.activeStep = currentId;
+    timeline.dataset.planId = planId;
     fitExpandedBranch();
     if (!branchExpanded) {
       const branch = timeline.querySelector('.branch-overview'), saved = branchScrollPositions.get(planId);
       if (branch && saved) { branch.scrollLeft = saved.left; branch.scrollTop = saved.top; }
     }
-    // keep the current step in view inside the chip row (scrollIntoView would also scroll the page on phones)
-    const on = $('#steps .stp.on'), row = $('#steps');
-    if (on && row) {
-      row.scrollLeft = previousStepsScroll;
-      if (previousPlan !== planId || previousStep !== currentId) {
-        const a = on.closest('.stp-wrap') || on, ab = a.getBoundingClientRect();
-        const l = ab.left - row.getBoundingClientRect().left + row.scrollLeft, r = l + ab.width;
-        if (l < row.scrollLeft) row.scrollLeft = l - 8;
-        else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth + 8;
-      }
-    }
+    const row = $('#steps'); if (row) row.scrollLeft = previousStepsScroll;
   }
   let draggedStep = '';
   document.addEventListener('dragstart', (e) => {
