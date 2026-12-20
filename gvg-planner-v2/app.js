@@ -1995,7 +1995,7 @@
       const x1 = x(st.id) + columnWidths[depth.get(st.id)], y1 = y(st.id) + 15, x2 = x(child), y2 = y(child) + 15;
       edges += '<path class="branch-edge' + (activeEdges.has(st.id + '\0' + child) ? ' on' : '') + '" d="M' + x1 + ' ' + y1 + ' C' + (x1 + 12) + ' ' + y1 + ' ' + (x2 - 12) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"/>';
     }));
-    return '<section class="branch-viewer' + (branchExpanded ? ' expanded' : '') + '" aria-label="Branch viewer"><div class="branch-viewer-head"><span>Branch viewer' + (branchExpanded ? ' · fitted to screen' : '') + '</span><button class="btn" data-act="branch-expand" aria-expanded="' + branchExpanded + '">' + (branchExpanded ? 'Close' : 'Expand') + '</button></div><div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
+    return '<section class="branch-viewer' + (branchExpanded ? ' expanded' : '') + '" aria-label="Branch viewer"><div class="branch-viewer-head"><span>Branch viewer' + (branchExpanded ? ' · fitted to timeline' : '') + '</span><button class="btn" data-act="branch-expand" aria-expanded="' + branchExpanded + '">' + (branchExpanded ? 'Collapse' : 'Expand') + '</button></div><div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
       pl.steps.map(st => {
         const name = st.label || st.id;
         return '<button class="branch-route-step' + (active.has(st.id) ? ' on' : '') + '" style="left:' + x(st.id) + 'px;top:' + y(st.id) + 'px;width:' + columnWidths[depth.get(st.id)] + 'px" data-act="graph-node-go" data-id="' + esc(st.id) + '" data-step-insert="' + esc(st.id) + '" title="' + esc(name) + ' — drop a step to insert before this step">' + esc(name) + '</button>';
@@ -2007,11 +2007,12 @@
     const viewport = $('.branch-viewer.expanded .branch-overview'), graph = viewport?.querySelector('.branch-graph');
     if (!viewport || !graph) return;
     const width = parseFloat(graph.style.width), height = parseFloat(graph.style.height);
-    if (!(width > 0 && height > 0 && viewport.clientWidth > 0 && viewport.clientHeight > 0)) return;
-    const scale = Math.min(1, viewport.clientWidth / width, viewport.clientHeight / height);
+    if (!(width > 0 && height > 0 && viewport.clientWidth > 0)) return;
+    // Keep the expanded viewer in the timeline and leave room for the map.
+    const scale = Math.min(1, viewport.clientWidth / width, Math.max(80, window.innerHeight * 0.45) / height);
+    viewport.style.height = Math.ceil(height * scale) + 'px';
     graph.style.transform = 'scale(' + scale + ')';
     graph.style.marginLeft = Math.max(0, (viewport.clientWidth - width * scale) / 2) + 'px';
-    graph.style.marginTop = Math.max(0, (viewport.clientHeight - height * scale) / 2) + 'px';
   }
   window.addEventListener('resize', fitExpandedBranch);
 

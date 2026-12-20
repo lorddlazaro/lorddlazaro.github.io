@@ -18,7 +18,7 @@
   const scripts = [
     'i18n.js?v=2026121903', 'icons.js?v=2026112215', 'data.js?v=2026121903',
     'roads.js?v=2026112215', 'plan-files.js?v=2026122005',
-    'step-graph.js?v=2026122005', 'plan-link.js?v=2026122006', 'app.js?v=2026122009',
+    'step-graph.js?v=2026122005', 'plan-link.js?v=2026122006', 'app.js?v=2026122010',
   ];
   let started = false;
 
