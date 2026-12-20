@@ -4,14 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>GvG Planner v2 · Aethersea</title>
-  <link rel="stylesheet" href="style.css?v=2026121903">
+  <link rel="stylesheet" href="style.css?v=2026122004">
 </head>
-<body>
+<body class="auth-locked">
+  <section id="auth-gate" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <a href="../jayus-calc.html">← Back to jayus calc</a>
+      <h1 id="auth-title">Aethersea GvG Planner</h1>
+      <p id="auth-status" role="status">Checking Discord access…</p>
+      <button id="auth-login" type="button" hidden>Log in with Discord</button>
+      <button id="auth-retry" type="button" hidden>Try again</button>
+      <button id="auth-forget" type="button" hidden>Use a different Discord account</button>
+      <p class="auth-note">Access requires membership in the Aethersea Discord and the required role.</p>
+    </div>
+  </section>
   <header class="top">
     <div class="brand">
       <a href="../jayus-calc.html" style="color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap">← jayus calc</a>
       <a href="../gw-strategy.html" style="color:var(--muted);text-decoration:none;font-size:12px;white-space:nowrap">v1</a>
       <b id="brand-title">GvG Planner v2</b>
+      <button id="auth-logout" type="button" class="btn" title="Sign out of Discord">Sign out</button>
     </div>
     <div class="dock" id="dock"></div>
     <div class="actions">
@@ -39,11 +51,6 @@
   <input type="file" id="file-in" accept="application/json,.json" hidden>
 
   <dialog id="start" aria-labelledby="start-title"></dialog>
-  <script src="i18n.js?v=2026121903"></script>
-  <script src="icons.js?v=2026112215"></script>
-  <script src="data.js?v=2026121903"></script>
-  <script src="roads.js?v=2026112215"></script>
-  <script src="plan-files.js?v=2026121903"></script>
-  <script src="app.js?v=2026122003"></script>
+  <script src="discord-gate.js?v=2026122001"></script>
 </body>
 </html>

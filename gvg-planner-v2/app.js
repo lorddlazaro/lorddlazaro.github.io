@@ -198,6 +198,7 @@
   let tool = 'select', arrowColor = ARROW_COLORS[0], showNames = true, showMoves = true;
   let markerSize = 1;
   let drawWidth = 5;
+  let moveWidth = 1;
   let showTeams = window.matchMedia('(max-width: 680px), (max-width: 980px) and (max-height: 520px)').matches;
   // Tips (the grey help lines in the panels) show on the first 3 visits, then hide to keep the panels short
   // (JubTse, 2026-11-22: "the UI could simplify it"). The More menu turns them back on.
@@ -208,6 +209,7 @@
     if (typeof v.names === 'boolean') showNames = v.names;
     if (typeof v.markerSize === 'number' && Number.isFinite(v.markerSize)) markerSize = Math.max(0.1, Math.min(1.5, v.markerSize));
     if ([1, 3, 5, 8, 12, 20].includes(v.drawWidth)) drawWidth = v.drawWidth;
+    if (typeof v.moveWidth === 'number' && Number.isFinite(v.moveWidth)) moveWidth = Math.max(0.1, Math.min(3, v.moveWidth));
     if (typeof v.moves === 'boolean') showMoves = v.moves;
     if (typeof v.tips === 'boolean') tipsPref = v.tips;
     if (typeof v.visits === 'number') visits = v.visits;
@@ -215,7 +217,7 @@
     if (typeof v.roads === 'boolean') followRoads = v.roads;
     if (I18N.DICT[v.lang]) lang = v.lang;
   } catch (e) { /* ignore */ }
-  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, drawWidth, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
+  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, drawWidth, moveWidth, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
   visits++; saveView();
   const showTips = () => (tipsPref != null ? tipsPref : visits <= 3);
   const tip = (html, style) => (showTips() ? '<p class="hint"' + (style ? ' style="' + style + '"' : '') + '>' + html + '</p>' : '');
@@ -248,6 +250,15 @@
   function normalizePlan(pl) {
     if (!pl || !Array.isArray(pl.steps) || !pl.steps.length) return pl;
     const byId = new Map(pl.steps.map((s) => [s.id, s]));
+    const incoming = new Map(pl.steps.map(s => [s.id, 0]));
+    pl.steps.forEach(s => (s.children || []).forEach(id => { if (incoming.has(id)) incoming.set(id, incoming.get(id) + 1); }));
+    if ([...incoming.values()].some(n => n > 1)) {
+      const graph = window.GVG_STEP_GRAPH.inspect(pl.steps);
+      pl.steps.forEach(st => { st.parent = graph.incoming.get(st.id)[0] || null; });
+      const path = window.GVG_STEP_GRAPH.validPath(graph, pl.path) ? pl.path : [graph.root];
+      pl.path = window.GVG_STEP_GRAPH.completePath(graph, path);
+      return pl;
+    }
     pl.steps.forEach((s) => {
       if (!Array.isArray(s.children)) s.children = [];
       s.children = s.children.filter((id) => byId.has(id) && id !== s.id);
@@ -289,6 +300,17 @@
   const step = () => steps()[here()];
   const pathPrefix = (id) => {
     const pl = plan(); const byId = new Map(pl.steps.map((s) => [s.id, s]));
+    const onPath = pl.path.indexOf(id);
+    if (onPath >= 0) return pl.path.slice(0, onPath + 1);
+    const search = (node, path, seen) => {
+      if (!node || seen.has(node.id)) return null;
+      const next = path.concat(node.id); if (node.id === id) return next;
+      const visited = new Set(seen); visited.add(node.id);
+      for (const child of node.children || []) { const found = search(byId.get(child), next, visited); if (found) return found; }
+      return null;
+    };
+    const found = search(byId.get(pl.path[0]), [], new Set());
+    if (found) return found;
     const out = []; let cur = byId.get(id); const seen = new Set();
     while (cur && !seen.has(cur.id)) { seen.add(cur.id); out.unshift(cur.id); cur = cur.parent ? byId.get(cur.parent) : null; }
     return out;
@@ -310,7 +332,23 @@
       if (c && fn(c) !== false) eachDescendant(c, fn);
     }
   };
-  const subtree = (st) => { const out = [st]; eachDescendant(st, (c) => { out.push(c); }); return out; };
+  const propagateDescendant = (st, fn) => {
+    const incoming = new Map(plan().steps.map(s => [s.id, 0]));
+    plan().steps.forEach(s => (s.children || []).forEach(id => { if (incoming.has(id)) incoming.set(id, incoming.get(id) + 1); }));
+    const seen = new Set([st.id]);
+    const visit = cur => (cur.children || []).forEach(id => {
+      if (seen.has(id) || incoming.get(id) > 1) return;
+      seen.add(id); const child = stepFrom(id);
+      if (child && fn(child) !== false) visit(child);
+    });
+    visit(st);
+  };
+  const subtree = (st) => { const out = [st]; propagateDescendant(st, (c) => { out.push(c); }); return out; };
+  const hasConvergence = () => {
+    const counts = new Map(plan().steps.map(s => [s.id, 0]));
+    plan().steps.forEach(s => (s.children || []).forEach(id => { if (counts.has(id)) counts.set(id, counts.get(id) + 1); }));
+    return [...counts.values()].some(n => n > 1);
+  };
 
   function loadDoc() {
     try {
@@ -693,7 +731,7 @@
     if (old === undefined) old = list[k].pos[id];
     const apply = (st) => { if (p) st.pos[id] = R(p); else delete st.pos[id]; };
     apply(list[k]);
-    eachDescendant(list[k], (c) => {
+    propagateDescendant(list[k], (c) => {
       if (!samePos(c.pos[id], old)) return false;
       apply(c);
     });
@@ -704,7 +742,7 @@
     const old = norm(list[k][field][key]);
     const apply = (st) => { st[field][key] = copy(val); };
     apply(list[k]);
-    eachDescendant(list[k], (c) => {
+    propagateDescendant(list[k], (c) => {
       if (norm(c[field][key]) !== old) return false;
       apply(c);
     });
@@ -719,7 +757,7 @@
       gates[gate]=value;
     };
     apply(cur.bosses);
-    eachDescendant(cur, (c) => {
+    propagateDescendant(cur, (c) => {
       const gates=c.bosses;
       if (gates[gate]!==old || (value==='up' && gates[other]!==previousOther)) return false;
       apply(gates);
@@ -820,6 +858,24 @@
     pl.path = pathPrefix(cur.id).concat([n.id]);
     S = k + 1;
     toast(t('toast.branch'));
+  }
+  function copyStep() {
+    const pl = plan(), k = here(), cur = steps()[k], next = steps()[k + 1];
+    const duplicate = copy(cur);
+    duplicate.id = uid('s');
+    duplicate.label = (cur.label || t('step.n', { n: k + 1 })) + ' (copy)';
+    duplicate.parent = cur.id;
+    duplicate.children = next ? [next.id] : [];
+    if (next) {
+      const i = cur.children.indexOf(next.id);
+      if (i >= 0) cur.children[i] = duplicate.id;
+      next.parent = duplicate.id;
+    } else {
+      cur.children.push(duplicate.id);
+    }
+    pl.steps.push(duplicate);
+    pl.path.splice(k + 1, 0, duplicate.id);
+    S = k + 1;
   }
   function swapPathSteps(k) {
     const pl = plan();
@@ -1121,7 +1177,7 @@
         if (m.view !== 'any' && m.view !== (teamView ? 'team' : 'player')) return;
         // along the roads; straight while a piece is being dragged, so dragging stays smooth
         const pts = drag && drag.moved ? [m.a, m.b] : route(m.a, m.b);
-        out.push(pathArrowSvg(pts, m.color, { w: m.w, dashed: true, opacity: f > 1e-6 ? (0.35 + 0.5 * f).toFixed(2) : 0.85 }));
+        out.push(pathArrowSvg(pts, m.color, { w: m.w * moveWidth, dashed: true, opacity: f > 1e-6 ? (0.35 + 0.5 * f).toFixed(2) : 0.85 }));
       });
     }
 
@@ -1132,6 +1188,7 @@
     // freehand drawings of this step (and the line being drawn right now)
     if (showOwn) (atStep(s).drawings || []).forEach((dw) => out.push(drawingSvg(dw, isSel('drawing', dw.id), !o.exporting)));
     if (drag && drag.kind === 'draw') out.push(drawingSvg({ pts: drag.pts, color: arrowColor, w: drag.w }, false, false));
+    if (drag && drag.kind === 'line-draft') out.push(drawingSvg({ pts: [drag.a, drag.b], color: drag.color, w: drag.w }, false, false));
     if (tool === 'send' && drag && drag.kind === 'send-hover') { /* reserved */ }
 
     // tokens: enemies under players
@@ -1303,7 +1360,7 @@
     if (tool!=='prop') placing=null;
     $('#prop-prompt').hidden=!placing;
     board.innerHTML = boardSvg({ view: applyView() });
-    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw' || tool === 'laser');
+    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw' || tool === 'line' || tool === 'laser');
     board.classList.toggle('tool-note', tool === 'note' || tool==='prop');
     board.classList.toggle('dragging', !!(drag && drag.moved));
     board.classList.toggle('zoomed', view.z > 1.001);
@@ -1386,9 +1443,10 @@
     $('#tools').innerHTML =
       '<div class="seg" role="group" aria-label="' + esc(t('aria.tool')) + '">' +
       [['select', 'tool.select', 'V'], ['draw', 'tool.draw', 'D'], ['arrow', 'tool.arrow', 'A'], ['note', 'tool.note', 'N']].map(([k, n, key]) => '<button data-act="tool" data-v="' + k + '" class="' + (tool === k ? 'on' : '') + '" title="' + esc(t(n)) + ' (' + key + ')" aria-label="' + esc(t(n)) + '" aria-pressed="' + (tool === k) + '">' + ICON[k] + '<span>' + esc(t(n)) + '</span></button>').join('') +
+      '<button data-act="tool" data-v="line" class="' + (tool === 'line' ? 'on' : '') + '" title="Straight line" aria-label="Straight line" aria-pressed="' + (tool === 'line') + '">' + lineIcon('M4 20L20 4') + '<span>Line</span></button>' +
       '<button data-act="tool" data-v="laser" class="' + (tool === 'laser' ? 'on' : '') + '" title="Laser pointer (press and hold on the map)" aria-label="Laser pointer" aria-pressed="' + (tool === 'laser') + '"><span aria-hidden="true">🔴</span><span>Laser</span></button></div>' +
-      (tool === 'arrow' || tool === 'draw' ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
-      (tool === 'draw' ? '<label>Thickness <select class="field" data-act="draw-width" aria-label="Drawing thickness">' + [1, 3, 5, 8, 12, 20].map(w => '<option value="' + w + '"' + (drawWidth === w ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label><button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
+      (tool === 'arrow' || tool === 'draw' || tool === 'line' ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
+      (tool === 'draw' || tool === 'line' ? '<label>Thickness <select class="field" data-act="draw-width" aria-label="Drawing thickness">' + [1, 3, 5, 8, 12, 20].map(w => '<option value="' + w + '"' + (drawWidth === w ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label><button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
       '<button class="btn icon" data-act="undo" title="' + esc(t('btn.undo')) + ' (Ctrl+Z)" aria-label="' + esc(t('btn.undo')) + '"' + (undoStack.length ? '' : ' disabled') + '>' + ICON.undo + '</button>' +
       '<button class="btn icon" data-act="redo" title="' + esc(t('btn.redo')) + ' (Ctrl+Y)" aria-label="' + esc(t('btn.redo')) + '"' + (redoStack.length ? '' : ' disabled') + '>' + ICON.redo + '</button>' +
       menuBtn('view', esc(t('menu.view')) + ICON.caret, t('menu.viewTitle'));
@@ -1415,6 +1473,7 @@
     if (openMenu === 'view') {
       pop.innerHTML = check('teams', t('btn.teamView') + ' (T)', showTeams, t('btn.teamViewTitle')) + check('moves', t('btn.moves'), showMoves, t('btn.movesTitle')) + check('names', t('btn.names'), showNames) +
         '<label class="mi-row"><span>Marker size <output id="marker-size-value">' + Math.round(markerSize * 100) + '%</output></span><input type="range" data-act="marker-size" aria-label="Marker size" min="10" max="150" step="5" value="' + Math.round(markerSize * 100) + '"></label>' +
+        '<label class="mi-row"><span>Movement thickness <output id="move-width-value">' + Math.round(moveWidth * 100) + '%</output></span><input type="range" data-act="move-width" aria-label="Movement line thickness" min="10" max="300" step="10" value="' + Math.round(moveWidth * 100) + '"></label>' +
         (ROADS ? check('roads', t('menu.roads'), followRoads, t('menu.roadsTitle')) : '');
     } else {
       pop.innerHTML =
@@ -1841,7 +1900,24 @@
       '<div class="row" style="margin-top:8px"><span>' + esc(t('matchTime')) + ' <small>' + esc(t('optional')) + '</small></span><input class="field time" data-act="step-at" value="' + (st.at != null ? fmt(st.at) : '') + '" placeholder="--:--" aria-label="' + esc(t('matchTime')) + '"></div>' +
       '<div class="seg small">' + [[1500, 'pick.boss1'], [1200, 'pick.half'], [900, 'pick.boss2'], ['', 'pick.none']].map(([v, nm]) => '<button data-act="step-at-pick" data-v="' + v + '" class="' + (String(st.at == null ? '' : st.at) === String(v) ? 'on' : '') + '">' + esc(t(nm)) + '</button>').join('') + '</div>' +
       '<div class="stack"><button class="btn primary" data-act="add-step">' + ICON.plus + esc(t('btn.addStepAfter')) + '</button></div>' +
+      '<div class="stack"><button class="btn" data-act="copy-step">Copy step</button></div>' +
       '<div class="stack"><button class="btn" data-act="branch-step" title="' + esc(t('title.branch')) + '">' + esc(t('btn.branch')) + '</button></div>' +
+      (!(st.children || []).length ? (() => {
+        const graph = window.GVG_STEP_GRAPH.inspect(plan().steps);
+        const targets = plan().steps.filter(s => window.GVG_STEP_GRAPH.canConnect(graph, st.id, s.id) && graph.incoming.get(s.id).length);
+        return targets.length ? '<label>Continue into existing step <select class="field" data-act="converge"><option value="">Choose a step…</option>' + targets.map(s => '<option value="' + esc(s.id) + '">' + esc(s.label || s.id) + '</option>').join('') + '</select></label>' : '';
+      })() : '') +
+      (() => {
+        const graph = window.GVG_STEP_GRAPH.inspect(plan().steps);
+        const targets = (st.children || []).map(id => graph.byId.get(id)).filter(s => s && graph.incoming.get(s.id).length > 1);
+        return targets.length ? '<label>Disconnect shared continuation <select class="field" data-act="disconnect-join"><option value="">Choose a step…</option>' + targets.map(s => '<option value="' + esc(s.id) + '">' + esc(s.label || s.id) + '</option>').join('') + '</select></label>' : '';
+      })() +
+      (() => {
+        const graph = window.GVG_STEP_GRAPH.inspect(plan().steps);
+        if (graph.incoming.get(st.id).length !== 1 || st.children.length > 1) return '';
+        const targets = plan().steps.filter(s => !s.children.length && window.GVG_STEP_GRAPH.canConnect(graph, s.id, st.id));
+        return targets.length ? '<label>Move step to branch end <select class="field" data-act="move-step-to"><option value="">Choose a branch end…</option>' + targets.map(s => '<option value="' + esc(s.id) + '">' + esc(s.label || s.id) + '</option>').join('') + '</select></label>' : '';
+      })() +
       '<div class="row three"><button class="btn" data-act="step-left"' + (k ? '' : ' disabled') + '>' + esc(t('btn.earlier')) + '</button><button class="btn" data-act="step-right"' + (k < n - 1 ? '' : ' disabled') + '>' + esc(t('btn.later')) + '</button><button class="btn danger" data-act="step-del"' + (n > 1 ? '' : ' disabled') + '>' + esc(t('btn.delete')) + '</button></div>' +
       // who holds a chicken in this step
       (() => { const ids = Object.keys(st.chickens || {}).filter((id) => st.chickens[id] && idx[id]); return ids.length ? '<p class="hint" style="color:var(--text);display:flex;gap:6px;align-items:center">' + chickenIcon(16) + esc(t('step.chickens', { names: ids.map((id) => idx[id].name).join(', ') })) + '</p>' : ''; })() +
@@ -1865,7 +1941,7 @@
         parts.push('<span class="branch-group"><span class="branch-from">' + esc(st.label || t('step.n', { n: i + 1 })) + ':</span>' +
           kids.map((k) => {
             const nm = k.label || t('step.n', { n: i + 2 });
-            return '<button class="branch-chip' + (k.id === activeId ? ' on' : '') + '" data-act="branch-go" data-id="' + k.id + '" title="' + esc(nm) + '">' + esc(nm) + '</button>';
+            return '<button class="branch-chip' + (k.id === activeId ? ' on' : '') + '" data-act="branch-go" data-parent="' + esc(st.id) + '" data-id="' + k.id + '" title="' + esc(nm) + '">' + esc(nm) + '</button>';
           }).join('') +
           '</span>');
       }
@@ -1874,11 +1950,48 @@
     return parts.join('');
   }
 
+  // One node per step, with columns based on the longest path from the root.
+  function branchOverviewHtml() {
+    const pl = plan();
+    if (!pl.steps.some(st => (st.children || []).length > 1)) return '';
+    const graph = window.GVG_STEP_GRAPH.inspect(pl.steps), depth = new Map([[graph.root, 0]]), remaining = new Map();
+    graph.incoming.forEach((parents, id) => remaining.set(id, parents.length));
+    const queue = [graph.root];
+    while (queue.length) {
+      const id = queue.shift();
+      for (const child of graph.byId.get(id).children) {
+        depth.set(child, Math.max(depth.get(child) || 0, depth.get(id) + 1));
+        remaining.set(child, remaining.get(child) - 1);
+        if (!remaining.get(child)) queue.push(child);
+      }
+    }
+    const rows = new Map(); let nextRow = 0;
+    function place(id, row) {
+      if (rows.has(id)) return;
+      rows.set(id, row);
+      graph.byId.get(id).children.forEach((child, i) => place(child, i ? ++nextRow : row));
+    }
+    place(graph.root, 0);
+    const width = (Math.max(...depth.values()) + 1) * 145, height = (nextRow + 1) * 34;
+    const x = id => depth.get(id) * 145, y = id => rows.get(id) * 34;
+    const active = new Set(pl.path), activeEdges = new Set(pl.path.slice(1).map((id, i) => pl.path[i] + '\0' + id));
+    let edges = '';
+    pl.steps.forEach(st => st.children.forEach(child => {
+      const x1 = x(st.id) + 120, y1 = y(st.id) + 15, x2 = x(child), y2 = y(child) + 15;
+      edges += '<path class="branch-edge' + (activeEdges.has(st.id + '\0' + child) ? ' on' : '') + '" d="M' + x1 + ' ' + y1 + ' C' + (x1 + 12) + ' ' + y1 + ' ' + (x2 - 12) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"/>';
+    }));
+    return '<div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
+      pl.steps.map(st => {
+        const name = st.label || st.id;
+        return '<button class="branch-route-step' + (active.has(st.id) ? ' on' : '') + '" style="left:' + x(st.id) + 'px;top:' + y(st.id) + 'px" data-act="graph-node-go" data-id="' + esc(st.id) + '" data-step-insert="' + esc(st.id) + '" title="' + esc(name) + ' — drop a step to insert before this step">' + esc(name) + '</button>';
+      }).join('') + '</div></div>';
+  }
+
   function renderTimeline() {
     const k = here(), n = steps().length;
     const chips = steps().map((st, i) => {
       const title=[st.label || t('step.n',{n:i+1}),...(st.skills||[]),...(st.props||[]).map(propName)].join(' · ');
-      const chip = '<button class="stp' + (i === k ? ' on' : '') + '" data-act="go" data-i="' + i + '" title="' + esc(title) + '">' +
+      const chip = '<button class="stp' + (i === k ? ' on' : '') + '" draggable="true" data-step-drag="' + esc(st.id) + '" data-act="go" data-i="' + i + '" title="' + esc(title) + '">' +
         (st.skills?.length?'<i class="skill-dot" aria-label="'+esc(st.skills.join(', '))+'"></i>':'') +
         '<b>' + (i + 1) + '</b><span>' + esc(st.label || t('step.n', { n: i + 1 })) + '</span>' + (st.at != null ? '<time>' + fmt(st.at) + '</time>' : '') + '</button>';
       // the current step gets ‹ › to move it earlier or later (JubTse, 2026-11-21: "I cant adjust the sequence")
@@ -1894,7 +2007,7 @@
       '<button class="play" data-act="play" title="' + esc(t('title.play')) + '">' + (anim && anim.all ? ICON.pause : ICON.play) + '</button>' +
       '<button class="btn" data-act="next" title="' + esc(t('title.next')) + '">' + ICON.next + '</button>' +
       '<button class="clock" data-act="sheet" data-v="inspector" title="' + esc(t('sheet.details')) + '"><b id="clock">' + esc(t('clock.step', { k: k + 1, n })) + '</b><span id="phase">' + esc(step().label) + '</span></button></div>' +
-      '<div class="tl-right"><div class="branches" id="branches">' + branchHtml() + '</div><div class="step-track"><div class="steps" id="steps">' + chips + '</div><button class="stp add" data-act="add-step" title="' + esc(t('title.addStep')) + '">' + esc(t('btn.addStep')) + '</button></div>' +
+      '<div class="tl-right"><div class="branches" id="branches">' + branchHtml() + '</div>' + branchOverviewHtml() + '<div class="step-track"><div class="steps" id="steps">' + chips + '</div><button class="stp add" data-act="add-step" title="' + esc(t('title.addStep')) + '">' + esc(t('btn.addStep')) + '</button></div>' +
       scrubHtml() + '</div>';
     // keep the current step in view inside the chip row (scrollIntoView would also scroll the page on phones)
     const on = $('#steps .stp.on'), row = $('#steps');
@@ -1905,6 +2018,112 @@
       else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth + 8;
     }
   }
+  let draggedStep = '';
+  document.addEventListener('dragstart', (e) => {
+    const chip = e.target.closest('[data-step-drag]');
+    if (!chip) return;
+    draggedStep = chip.dataset.stepDrag;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', draggedStep);
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!draggedStep || !e.target.closest('[data-step-drag], [data-step-target], [data-step-insert]')) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  });
+  document.addEventListener('drop', (e) => {
+    const insert = e.target.closest('[data-step-insert]');
+    if (draggedStep && insert) {
+      e.preventDefault();
+      const pl = plan(), sourceId = draggedStep, targetId = insert.dataset.stepInsert; draggedStep = '';
+      try {
+        const graph = window.GVG_STEP_GRAPH.inspect(pl.steps), source = graph.byId.get(sourceId);
+        if (!source || sourceId === graph.root || !graph.byId.has(targetId)) throw new Error('Invalid step.');
+        const parents = graph.incoming.get(targetId);
+        if (!parents.length) throw new Error('Cannot insert before the starting step.');
+        let parentId = parents.length === 1 ? parents[0] : null;
+        if (!parentId) {
+          const choices = parents.map((id, i) => (i + 1) + ': ' + (graph.byId.get(id).label || id)).join('\n');
+          const answer = prompt('Choose the incoming connection for the drop:\n' + choices, '1');
+          if (answer === null) return;
+          if (!/^\d+$/.test(answer.trim()) || +answer.trim() < 1 || +answer.trim() > parents.length) throw new Error('Invalid connection choice.');
+          parentId = parents[+answer.trim() - 1];
+        }
+        let continuations = source.children.slice();
+        if (continuations.length > 1) {
+          const choices = continuations.map((id, i) => (i + 1) + ': ' + (graph.byId.get(id).label || id)).join('\n');
+          const answer = prompt('Which continuations should remain connected at the old position? Enter numbers separated by commas. Choices that leave steps unreachable are rejected.\n' + choices, continuations.map((_, i) => i + 1).join(','));
+          if (answer === null) return;
+          const parts = answer.split(',').map(s => s.trim());
+          if (parts.some(s => !/^\d+$/.test(s) || +s < 1 || +s > continuations.length) || new Set(parts).size !== parts.length) throw new Error('Invalid continuation choice.');
+          continuations = parts.map(s => continuations[+s - 1]);
+        }
+        const next = window.GVG_STEP_GRAPH.moveBefore(pl.steps, sourceId, parentId, targetId, continuations);
+        const nextGraph = window.GVG_STEP_GRAPH.inspect(next);
+        const path = window.GVG_STEP_GRAPH.completePath(nextGraph, window.GVG_STEP_GRAPH.pathTo(nextGraph, sourceId, pl.path));
+        stop(); snapshot(); pl.steps = next; pl.path = path; normalizePlan(pl); S = path.indexOf(sourceId); sel = null; commit();
+      } catch (err) { toast(err.message || 'Could not move that step.'); }
+      return;
+    }
+    const target = e.target.closest('[data-step-target]');
+    if (draggedStep && target) {
+      e.preventDefault();
+      if (hasConvergence()) {
+        const pl = plan(), source = draggedStep; draggedStep = '';
+        try {
+          const next = window.GVG_STEP_GRAPH.moveToLeaf(pl.steps, source, target.dataset.stepTarget);
+          const graph = window.GVG_STEP_GRAPH.inspect(next);
+          const path = window.GVG_STEP_GRAPH.completePath(graph, window.GVG_STEP_GRAPH.pathTo(graph, source, pl.path));
+          stop(); snapshot(); pl.steps = next; pl.path = path; normalizePlan(pl);
+          S = path.indexOf(source); sel = null; commit();
+        } catch (err) { toast('Choose an unshared step and a different branch end.'); }
+        return;
+      }
+      const source = stepFrom(draggedStep), dest = stepFrom(target.dataset.stepTarget);
+      draggedStep = '';
+      if (!source || !dest || !source.parent || source.id === dest.id || (source.children || []).length > 1 || subtree(source).some(st => st.id === dest.id)) {
+        toast('Choose a step with at most one continuation and a different branch end.'); return;
+      }
+      const parent = stepFrom(source.parent), child = source.children.length ? stepFrom(source.children[0]) : null;
+      if (!parent || (dest.children || []).length) return;
+      stop(); snapshot();
+      const i = parent.children.indexOf(source.id);
+      if (i < 0) { undoStack.pop(); return; }
+      if (child) { parent.children[i] = child.id; child.parent = parent.id; }
+      else parent.children.splice(i, 1);
+      dest.children.push(source.id); source.parent = dest.id; source.children = [];
+      setPathTo(source.id); S = steps().length - 1; sel = null; commit();
+      return;
+    }
+    const chip = e.target.closest('[data-step-drag]');
+    if (!draggedStep || !chip) return;
+    e.preventDefault();
+    const list = steps(), from = list.findIndex(st => st.id === draggedStep), to = list.findIndex(st => st.id === chip.dataset.stepDrag);
+    draggedStep = '';
+    if (from < 0 || to < 0 || from === to) return;
+    const lo = Math.min(from, to), hi = Math.max(from, to);
+    if (hasConvergence()) {
+      const pl = plan(), ids = pl.path.slice(); let newSteps = pl.steps;
+      try {
+        if (from < to) for (let i = from; i < to; i++) {
+          newSteps = window.GVG_STEP_GRAPH.swapAdjacent(newSteps, ids[i], ids[i + 1]);
+          [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+        } else for (let i = from - 1; i >= to; i--) {
+          newSteps = window.GVG_STEP_GRAPH.swapAdjacent(newSteps, ids[i], ids[i + 1]);
+          [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+        }
+        stop(); snapshot(); pl.steps = newSteps; pl.path = ids; normalizePlan(pl); S = to; commit();
+      } catch (err) { toast('Cannot reorder across a branch or shared step.'); }
+      return;
+    }
+    if (list.slice(Math.max(0, lo - 1), hi + 1).some(st => (st.children || []).length > 1)) {
+      toast('Steps cannot be dragged across a branch point.'); return;
+    }
+    stop(); snapshot();
+    if (from < to) for (let i = from; i < to; i++) swapPathSteps(i);
+    else for (let i = from - 1; i >= to; i--) swapPathSteps(i);
+    S = to; commit();
+  });
+  document.addEventListener('dragend', () => { draggedStep = ''; });
   // ---- the timeline bar: match clock + draggable handle (owner, 2026-11-21: "the bar on the first image but the
   // slider on the second") ----
   // Every step gets a place on the clock: its own match time, or one worked out from its neighbours.
@@ -2132,6 +2351,7 @@
       tool = 'select'; sendTeam = null; commit(); return;
     }
     if (tool === 'draw') { sel = null; drag = { kind: 'draw', pts: [R(p)], w: drawWidth }; return; }
+    if (tool === 'line') { sel = null; drag = { kind: 'line-draft', a: R(p), b: R(p), w: drawWidth, color: arrowColor }; return; }
     if (tool === 'arrow' && k !== 'arrow') { drag = { kind: 'arrow-draft', a: p, b: p }; return; }
     if (tool === 'note' && k !== 'note') {
       snapshot();
@@ -2168,6 +2388,7 @@
     const p = toBoard(e);
     if (drag.kind === 'laser') { drag.at = p; laserTrail.push({ x: p[0], y: p[1], time: performance.now(), stroke: drag.stroke }); animateLaser(); renderBoard(); return; }
     if (drag.kind === 'arrow-draft') { drag.b = p; renderBoard(); return; }
+    if (drag.kind === 'line-draft') { drag.b = R(p); renderBoard(); return; }
     if (drag.kind==='place-prop') { drag.at=p; return; }
     if (drag.kind === 'draw') {
       if (dist(p, drag.pts[drag.pts.length - 1]) >= 4) { drag.pts.push(R(p)); renderBoard(); }
@@ -2218,6 +2439,11 @@
       }
       commit(); return; // stay on the pen so the next line can follow
     }
+    if (d.kind === 'line-draft') {
+      if (dist(d.a, d.b) >= 4) { snapshot(); (step().drawings ||= []).push({ id: uid('d'), pts: [d.a, d.b], color: d.color, w: d.w }); commit(); }
+      else renderBoard();
+      return;
+    }
     if (d.kind === 'arrow-draft') {
       if (dist(d.a, d.b) > 24) {
         snapshot();
@@ -2262,7 +2488,7 @@
   }
   board.addEventListener('pointerup', pointerUp);
   board.addEventListener('pointercancel', e=>{
-    if (drag?.kind==='place-prop' || drag?.kind==='prop') cancelDrag();
+    if (drag?.kind==='place-prop' || drag?.kind==='prop' || drag?.kind==='line-draft') cancelDrag();
     pointerUp(e);
   });
 
@@ -2568,6 +2794,9 @@
     if (openMenu && !e.target.closest('#menu-pop, [data-act="menu"]')) closeMenu();
     const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
     const act = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
+    if (hasConvergence() && act === 'sort-steps') {
+      toast('Step editing is temporarily unavailable in plans with converged branches.'); return;
+    }
     // file actions in the More menu close it; switches keep it open so the change shows
     if (el.closest('#menu-pop') && ['save-file','guild-file','backup-file','open-file','demo','leave-preview'].includes(act)) closeMenu();
     switch (act) {
@@ -2670,15 +2899,70 @@
       case 'next': stop(); animateTo(here() + 1); break;
       case 'go': go(+el.dataset.i); break;
       case 'add-step': stop(); snapshot(); addStep(); commit(); break;
+      case 'copy-step': stop(); snapshot(); copyStep(); commit(); break;
       case 'branch-step': stop(); snapshot(); branchStep(); commit(); break;
-      case 'branch-go': goBranch(id); break;
+      case 'branch-go': {
+        const graph = window.GVG_STEP_GRAPH.inspect(plan().steps);
+        if (el.dataset.parent && plan().path.includes(el.dataset.parent)) {
+          stop(); plan().path = window.GVG_STEP_GRAPH.chooseEdge(graph, plan().path, el.dataset.parent, id);
+          S = plan().path.indexOf(id); sel = null; commit();
+        } else goBranch(id);
+        break;
+      }
+      case 'overview-go': {
+        try {
+          const path = JSON.parse(decodeURIComponent(el.dataset.route));
+          if (window.GVG_STEP_GRAPH.validPath(window.GVG_STEP_GRAPH.inspect(plan().steps), path)) {
+            stop(); plan().path = path; S = clamp(+el.dataset.i, 0, path.length - 1); sel = null; commit();
+          }
+        } catch (err) { toast('Could not select route.'); }
+        break;
+      }
+      case 'graph-node-go': {
+        try {
+          const pl = plan(), graph = window.GVG_STEP_GRAPH.inspect(pl.steps);
+          const prefix = window.GVG_STEP_GRAPH.pathTo(graph, id, pl.path);
+          const path = pl.path.includes(id) ? pl.path.slice() : window.GVG_STEP_GRAPH.completePath(graph, prefix);
+          stop(); pl.path = path; S = path.indexOf(id); sel = null; commit();
+        } catch (err) { toast('Could not select that step.'); }
+        break;
+      }
       case 'step-del': {
+        if (hasConvergence()) {
+          const pl = plan(), target = step().id;
+          const graph = window.GVG_STEP_GRAPH.inspect(pl.steps);
+          if (target === graph.root) { toast('The starting step cannot be deleted.'); break; }
+          const remove = () => {
+            if (plan() !== pl || step().id !== target) return;
+            try {
+              const k = here(), next = window.GVG_STEP_GRAPH.removeStep(pl.steps, target);
+              const g = window.GVG_STEP_GRAPH.inspect(next);
+              const prefix = pl.path.slice(0, k);
+              const candidate = pl.path.filter(id => id !== target);
+              const path = window.GVG_STEP_GRAPH.validPath(g, candidate) ? candidate : window.GVG_STEP_GRAPH.completePath(g, prefix);
+              stop(); snapshot(); pl.steps = next; pl.path = path; normalizePlan(pl);
+              S = Math.min(k, path.length - 1); sel = null; commit();
+            } catch (err) { toast('Could not delete this step without disconnecting the plan.'); }
+          };
+          if (graph.incoming.get(target).length > 1) ask('Delete this shared step from every route? Its incoming routes will connect to its continuations.', 'Delete shared step').then(yes => { if (yes) remove(); });
+          else remove();
+          break;
+        }
         snapshot();
         if (deleteStep()) commit();
         break;
       }
       case 'step-left': case 'step-right': {
         const k = here(), j = act === 'step-left' ? k - 1 : k + 1; if (j < 0 || j >= steps().length) break;
+        if (hasConvergence()) {
+          try {
+            const pl = plan(), ids = pl.path.slice(), i = Math.min(k, j);
+            const next = window.GVG_STEP_GRAPH.swapAdjacent(pl.steps, ids[i], ids[i + 1]);
+            [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+            stop(); snapshot(); pl.steps = next; pl.path = ids; normalizePlan(pl); S = j; commit();
+          } catch (err) { toast('Cannot reorder across a branch or shared step.'); }
+          break;
+        }
         snapshot(); if (swapPathSteps(Math.min(k, j))) { S = j; commit(); }
         break;
       }
@@ -2807,6 +3091,11 @@
   document.addEventListener('input', (e) => {
     const el = e.target, act = el.dataset.act, id = el.dataset.id; if (!act) return;
     const val = el.value;
+    if (act === 'move-width') {
+      moveWidth = Math.max(0.1, Math.min(3, Number(val) / 100));
+      const output = $('#move-width-value'); if (output) output.textContent = Math.round(moveWidth * 100) + '%';
+      saveView(); renderBoard(); return;
+    }
     if (act === 'marker-size') {
       markerSize = Math.max(0.1, Math.min(1.5, Number(val) / 100));
       const output = $('#marker-size-value'); if (output) output.textContent = Math.round(markerSize * 100) + '%';
@@ -2827,7 +3116,39 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target, act = el.dataset.act;
-    if (act === 'draw-width') { const w = Number(el.value); if ([1, 3, 5, 8, 12, 20].includes(w)) { drawWidth = w; saveView(); } }
+    if (act === 'move-step-to') {
+      if (!el.value) return;
+      try {
+        const pl = plan(), source = step().id;
+        const next = window.GVG_STEP_GRAPH.moveToLeaf(pl.steps, source, el.value);
+        const graph = window.GVG_STEP_GRAPH.inspect(next);
+        const path = window.GVG_STEP_GRAPH.completePath(graph, window.GVG_STEP_GRAPH.pathTo(graph, source, pl.path));
+        stop(); snapshot(); pl.steps = next; pl.path = path; normalizePlan(pl);
+        S = path.indexOf(source); sel = null; commit();
+      } catch (err) { toast('Could not move that step to the selected branch.'); }
+    }
+    else if (act === 'disconnect-join') {
+      if (!el.value) return;
+      try {
+        const pl = plan(), k = here(), source = step().id;
+        const newSteps = window.GVG_STEP_GRAPH.disconnect(pl.steps, source, el.value);
+        const graph = window.GVG_STEP_GRAPH.inspect(newSteps);
+        const path = window.GVG_STEP_GRAPH.completePath(graph, pl.path.slice(0, k + 1));
+        stop(); snapshot(); pl.steps = newSteps; pl.path = path; normalizePlan(pl); commit();
+      } catch (err) { toast('Could not disconnect those steps.'); }
+    }
+    else if (act === 'converge') {
+      if (!el.value) return;
+      try {
+        const pl = plan(), source = step().id, target = el.value;
+        const newSteps = window.GVG_STEP_GRAPH.connect(pl.steps, source, target);
+        const graph = window.GVG_STEP_GRAPH.inspect(newSteps);
+        const path = window.GVG_STEP_GRAPH.completePath(graph, pl.path.slice(0, here() + 1).concat(target));
+        stop(); snapshot(); pl.steps = newSteps; pl.path = path;
+        normalizePlan(pl); commit();
+      } catch (err) { toast('Could not connect those steps.'); }
+    }
+    else if (act === 'draw-width') { const w = Number(el.value); if ([1, 3, 5, 8, 12, 20].includes(w)) { drawWidth = w; saveView(); } }
     else if (act === 'build-mode') { snapshot(); doc.buildMode = el.value === 'slot' ? 'slot' : 'member'; commit(); }
     else if (act === 'step-phase') { snapshot(); step().phase = PHASES.includes(el.value) ? el.value : ''; commit(); }
     else if (act === 'focus') { stop(); focusId = el.value; sel=null; sendTeam=null; tool='select'; render(); }

@@ -75,6 +75,14 @@ window.GVG_FILES = (() => {
   function strategy(pl, privateBackup=false) {
     requireValue(Array.isArray(pl.steps) && pl.steps.length);
     const result = {id:id(pl.id),name:string(pl.name),steps:pl.steps.map(cleanStep)};
+    if (window.GVG_STEP_GRAPH && result.steps.every(s => Array.isArray(s.children))) {
+      const counts = new Map(result.steps.map(s => [s.id, 0]));
+      result.steps.forEach(s => s.children.forEach(child => { if (counts.has(child)) counts.set(child, counts.get(child) + 1); }));
+      if ([...counts.values()].some(n => n > 1)) {
+        const graph = window.GVG_STEP_GRAPH.inspect(result.steps);
+        if (Array.isArray(pl.path)) requireValue(window.GVG_STEP_GRAPH.validPath(graph, pl.path));
+      }
+    }
     if (Array.isArray(pl.path)) {
       const ids = new Set(result.steps.map(s => s.id));
       const path = pl.path.filter(x => typeof x === 'string' && ids.has(x));
