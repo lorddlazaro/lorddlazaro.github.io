@@ -1215,7 +1215,10 @@
     if (showOwn) atStep(s).notes.forEach((n) => {
       const lines = n.text.split(/\r\n|\r|\n/);
       if (markerTextContext) markerTextContext.font = '600 14.5px "Segoe UI", sans-serif';
-      const w = Math.max(18, ...lines.map(line => (markerTextContext ? markerTextContext.measureText(line).width : textW(line, 14.5)) + 18));
+      const w = Math.max(18, ...lines.map(line => {
+        const visible = line.replace(/[\t ]+/g, ' ').trim(); // SVG collapses and trims whitespace.
+        return (markerTextContext ? markerTextContext.measureText(visible).width : textW(visible, 14.5)) + 16;
+      }));
       const height = 28 + (lines.length - 1) * 18;
       out.push('<g data-k="note" data-id="' + n.id + '" transform="translate(' + n.x + ' ' + n.y + ')">' +
         '<rect x="0" y="-15" width="' + w + '" height="' + height + '" rx="7" fill="rgba(17,19,24,0.86)" stroke="' + (isSel('note', n.id) ? '#fde047' : '#facc15') + '" stroke-width="' + (isSel('note', n.id) ? 3 : 1.5) + '"/>' +
@@ -1224,6 +1227,9 @@
 
     // Draw names after map objects so other markers cannot cover them.
     out.push(names.join(''));
+    if (!o.exporting && drag && drag.kind === 'laser') {
+      out.push('<g pointer-events="none" transform="translate(' + drag.at[0] + ' ' + drag.at[1] + ')"><circle r="18" fill="#ff3b4f" opacity="0.25"/><circle r="8" fill="#ff263d" stroke="#fff" stroke-width="2"/><circle r="2.5" fill="#fff"/></g>');
+    }
 
     // Everything below is the overlay (credit, role key, step box, events). When the map is zoomed it stays in the
     // visible part of the map at its normal screen size: FW x FH is that part in overlay units.
@@ -1276,7 +1282,7 @@
     if (tool!=='prop') placing=null;
     $('#prop-prompt').hidden=!placing;
     board.innerHTML = boardSvg({ view: applyView() });
-    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw');
+    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw' || tool === 'laser');
     board.classList.toggle('tool-note', tool === 'note' || tool==='prop');
     board.classList.toggle('dragging', !!(drag && drag.moved));
     board.classList.toggle('zoomed', view.z > 1.001);
@@ -1358,7 +1364,8 @@
     const menuBtn = (v, label, title) => '<button class="btn' + (openMenu === v ? ' on' : '') + '" data-act="menu" data-v="' + v + '" aria-haspopup="true" aria-expanded="' + (openMenu === v) + '" title="' + esc(title) + '">' + label + '</button>';
     $('#tools').innerHTML =
       '<div class="seg" role="group" aria-label="' + esc(t('aria.tool')) + '">' +
-      [['select', 'tool.select', 'V'], ['draw', 'tool.draw', 'D'], ['arrow', 'tool.arrow', 'A'], ['note', 'tool.note', 'N']].map(([k, n, key]) => '<button data-act="tool" data-v="' + k + '" class="' + (tool === k ? 'on' : '') + '" title="' + esc(t(n)) + ' (' + key + ')" aria-label="' + esc(t(n)) + '" aria-pressed="' + (tool === k) + '">' + ICON[k] + '<span>' + esc(t(n)) + '</span></button>').join('') + '</div>' +
+      [['select', 'tool.select', 'V'], ['draw', 'tool.draw', 'D'], ['arrow', 'tool.arrow', 'A'], ['note', 'tool.note', 'N']].map(([k, n, key]) => '<button data-act="tool" data-v="' + k + '" class="' + (tool === k ? 'on' : '') + '" title="' + esc(t(n)) + ' (' + key + ')" aria-label="' + esc(t(n)) + '" aria-pressed="' + (tool === k) + '">' + ICON[k] + '<span>' + esc(t(n)) + '</span></button>').join('') +
+      '<button data-act="tool" data-v="laser" class="' + (tool === 'laser' ? 'on' : '') + '" title="Laser pointer (press and hold on the map)" aria-label="Laser pointer" aria-pressed="' + (tool === 'laser') + '"><span aria-hidden="true">🔴</span><span>Laser</span></button></div>' +
       (tool === 'arrow' || tool === 'draw' ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
       (tool === 'draw' ? '<button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
       '<button class="btn icon" data-act="undo" title="' + esc(t('btn.undo')) + ' (Ctrl+Z)" aria-label="' + esc(t('btn.undo')) + '"' + (undoStack.length ? '' : ' disabled') + '>' + ICON.undo + '</button>' +
@@ -2089,6 +2096,7 @@
     if (touches.size > 2 || pinch) return;
     stop();
     const p = toBoard(e);
+    if (tool === 'laser') { drag = { kind: 'laser', at: p }; renderBoard(); return; }
     const hit = e.target.closest('[data-k]');
     let k = hit && hit.dataset.k, id = hit && hit.dataset.id;
     if (!k && tool === 'select' && e.pointerType !== 'mouse') {
@@ -2137,6 +2145,7 @@
       renderBoard(); return;
     }
     const p = toBoard(e);
+    if (drag.kind === 'laser') { drag.at = p; renderBoard(); return; }
     if (drag.kind === 'arrow-draft') { drag.b = p; renderBoard(); return; }
     if (drag.kind==='place-prop') { drag.at=p; return; }
     if (drag.kind === 'draw') {
@@ -2170,6 +2179,7 @@
   function endDrag() {
     if (!drag) return;
     const d = drag; drag = null;
+    if (d.kind === 'laser') { renderBoard(); return; }
     if (d.kind==='place-prop') {
       if (placing?.step!==step()) return;
       const [x,y]=markerPoint(...d.at), id=uid('prop');
