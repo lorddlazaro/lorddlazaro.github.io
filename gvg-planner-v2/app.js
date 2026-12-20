@@ -1213,10 +1213,12 @@
 
     // notes of this step
     if (showOwn) atStep(s).notes.forEach((n) => {
-      const w = Math.max(40, textW(n.text, 14.5) + 18);
+      const lines = n.text.split(/\r\n|\r|\n/);
+      const w = Math.max(40, ...lines.map(line => textW(line, 14.5) + 18));
+      const height = 28 + (lines.length - 1) * 18;
       out.push('<g data-k="note" data-id="' + n.id + '" transform="translate(' + n.x + ' ' + n.y + ')">' +
-        '<rect x="0" y="-15" width="' + w + '" height="28" rx="7" fill="rgba(17,19,24,0.86)" stroke="' + (isSel('note', n.id) ? '#fde047' : '#facc15') + '" stroke-width="' + (isSel('note', n.id) ? 3 : 1.5) + '"/>' +
-        '<text x="8" y="5" font-size="14.5" font-weight="600" fill="#fff">' + esc(n.text) + '</text></g>');
+        '<rect x="0" y="-15" width="' + w + '" height="' + height + '" rx="7" fill="rgba(17,19,24,0.86)" stroke="' + (isSel('note', n.id) ? '#fde047' : '#facc15') + '" stroke-width="' + (isSel('note', n.id) ? 3 : 1.5) + '"/>' +
+        '<text font-size="14.5" font-weight="600" fill="#fff">' + lines.map((line, i) => '<tspan x="8" y="' + (5 + i * 18) + '">' + esc(line) + '</tspan>').join('') + '</text></g>');
     });
 
     // Draw names after map objects so other markers cannot cover them.
