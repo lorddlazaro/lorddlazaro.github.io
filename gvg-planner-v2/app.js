@@ -197,6 +197,7 @@
   let lang = I18N.detect();
   let tool = 'select', arrowColor = ARROW_COLORS[0], showNames = true, showMoves = true;
   let markerSize = 1;
+  let drawWidth = 5;
   let showTeams = window.matchMedia('(max-width: 680px), (max-width: 980px) and (max-height: 520px)').matches;
   // Tips (the grey help lines in the panels) show on the first 3 visits, then hide to keep the panels short
   // (JubTse, 2026-11-22: "the UI could simplify it"). The More menu turns them back on.
@@ -206,6 +207,7 @@
     if (typeof v.teams === 'boolean') showTeams = v.teams;
     if (typeof v.names === 'boolean') showNames = v.names;
     if (typeof v.markerSize === 'number' && Number.isFinite(v.markerSize)) markerSize = Math.max(0.1, Math.min(1.5, v.markerSize));
+    if ([1, 3, 5, 8, 12, 20].includes(v.drawWidth)) drawWidth = v.drawWidth;
     if (typeof v.moves === 'boolean') showMoves = v.moves;
     if (typeof v.tips === 'boolean') tipsPref = v.tips;
     if (typeof v.visits === 'number') visits = v.visits;
@@ -213,7 +215,7 @@
     if (typeof v.roads === 'boolean') followRoads = v.roads;
     if (I18N.DICT[v.lang]) lang = v.lang;
   } catch (e) { /* ignore */ }
-  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
+  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, drawWidth, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
   visits++; saveView();
   const showTips = () => (tipsPref != null ? tipsPref : visits <= 3);
   const tip = (html, style) => (showTips() ? '<p class="hint"' + (style ? ' style="' + style + '"' : '') + '>' + html + '</p>' : '');
@@ -988,7 +990,7 @@
     d += ' L' + p[p.length - 1][0] + ' ' + p[p.length - 1][1];
     const w = dw.w || 5, path = (sw, col, extra) => '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round"' + (extra || '') + '/>';
     return '<g' + (hit ? ' data-k="drawing" data-id="' + dw.id + '"' : '') + '>' +
-      (hit ? path(20, 'transparent') : '') +
+      (hit ? path(Math.max(20, w + 6), 'transparent') : '') +
       (selected ? path(w + 9, '#fde047', ' opacity="0.55"') : '') +
       path(w + 3, '#111', ' opacity="0.55"') + path(w, dw.color) + '</g>';
   }
@@ -1117,7 +1119,7 @@
     if (drag && drag.kind === 'arrow-draft') out.push(arrowSvg(drag.a, drag.b, arrowColor));
     // freehand drawings of this step (and the line being drawn right now)
     if (showOwn) (atStep(s).drawings || []).forEach((dw) => out.push(drawingSvg(dw, isSel('drawing', dw.id), !o.exporting)));
-    if (drag && drag.kind === 'draw') out.push(drawingSvg({ pts: drag.pts, color: arrowColor }, false, false));
+    if (drag && drag.kind === 'draw') out.push(drawingSvg({ pts: drag.pts, color: arrowColor, w: drag.w }, false, false));
     if (tool === 'send' && drag && drag.kind === 'send-hover') { /* reserved */ }
 
     // tokens: enemies under players
@@ -1367,7 +1369,7 @@
       [['select', 'tool.select', 'V'], ['draw', 'tool.draw', 'D'], ['arrow', 'tool.arrow', 'A'], ['note', 'tool.note', 'N']].map(([k, n, key]) => '<button data-act="tool" data-v="' + k + '" class="' + (tool === k ? 'on' : '') + '" title="' + esc(t(n)) + ' (' + key + ')" aria-label="' + esc(t(n)) + '" aria-pressed="' + (tool === k) + '">' + ICON[k] + '<span>' + esc(t(n)) + '</span></button>').join('') +
       '<button data-act="tool" data-v="laser" class="' + (tool === 'laser' ? 'on' : '') + '" title="Laser pointer (press and hold on the map)" aria-label="Laser pointer" aria-pressed="' + (tool === 'laser') + '"><span aria-hidden="true">🔴</span><span>Laser</span></button></div>' +
       (tool === 'arrow' || tool === 'draw' ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
-      (tool === 'draw' ? '<button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
+      (tool === 'draw' ? '<label>Thickness <select class="field" data-act="draw-width" aria-label="Drawing thickness">' + [1, 3, 5, 8, 12, 20].map(w => '<option value="' + w + '"' + (drawWidth === w ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label><button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
       '<button class="btn icon" data-act="undo" title="' + esc(t('btn.undo')) + ' (Ctrl+Z)" aria-label="' + esc(t('btn.undo')) + '"' + (undoStack.length ? '' : ' disabled') + '>' + ICON.undo + '</button>' +
       '<button class="btn icon" data-act="redo" title="' + esc(t('btn.redo')) + ' (Ctrl+Y)" aria-label="' + esc(t('btn.redo')) + '"' + (redoStack.length ? '' : ' disabled') + '>' + ICON.redo + '</button>' +
       menuBtn('view', esc(t('menu.view')) + ICON.caret, t('menu.viewTitle'));
@@ -2110,7 +2112,7 @@
       sendTeamTo(unitById(sendTeam), tg ? tg.at : p);
       tool = 'select'; sendTeam = null; commit(); return;
     }
-    if (tool === 'draw') { sel = null; drag = { kind: 'draw', pts: [R(p)] }; return; }
+    if (tool === 'draw') { sel = null; drag = { kind: 'draw', pts: [R(p)], w: drawWidth }; return; }
     if (tool === 'arrow' && k !== 'arrow') { drag = { kind: 'arrow-draft', a: p, b: p }; return; }
     if (tool === 'note' && k !== 'note') {
       snapshot();
@@ -2193,7 +2195,7 @@
       if (d.pts.length > 1) {
         snapshot();
         if (!step().drawings) step().drawings = [];
-        step().drawings.push({ id: uid('d'), pts: d.pts, color: arrowColor, w: 5 });
+        step().drawings.push({ id: uid('d'), pts: d.pts, color: arrowColor, w: d.w });
       }
       commit(); return; // stay on the pen so the next line can follow
     }
@@ -2806,7 +2808,8 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target, act = el.dataset.act;
-    if (act === 'build-mode') { snapshot(); doc.buildMode = el.value === 'slot' ? 'slot' : 'member'; commit(); }
+    if (act === 'draw-width') { const w = Number(el.value); if ([1, 3, 5, 8, 12, 20].includes(w)) { drawWidth = w; saveView(); } }
+    else if (act === 'build-mode') { snapshot(); doc.buildMode = el.value === 'slot' ? 'slot' : 'member'; commit(); }
     else if (act === 'step-phase') { snapshot(); step().phase = PHASES.includes(el.value) ? el.value : ''; commit(); }
     else if (act === 'focus') { stop(); focusId = el.value; sel=null; sendTeam=null; tool='select'; render(); }
     else if (act === 'speed') speed = el.value;
