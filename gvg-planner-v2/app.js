@@ -198,6 +198,7 @@
   let tool = 'select', arrowColor = ARROW_COLORS[0], showNames = true, showMoves = true;
   let markerSize = 1;
   let drawWidth = 5;
+  let shapeFill = false;
   let moveWidth = 1;
   let showTeams = window.matchMedia('(max-width: 680px), (max-width: 980px) and (max-height: 520px)').matches;
   // Tips (the grey help lines in the panels) show on the first 3 visits, then hide to keep the panels short
@@ -209,6 +210,7 @@
     if (typeof v.names === 'boolean') showNames = v.names;
     if (typeof v.markerSize === 'number' && Number.isFinite(v.markerSize)) markerSize = Math.max(0.1, Math.min(1.5, v.markerSize));
     if ([1, 3, 5, 8, 12, 20].includes(v.drawWidth)) drawWidth = v.drawWidth;
+    if (typeof v.shapeFill === 'boolean') shapeFill = v.shapeFill;
     if (typeof v.moveWidth === 'number' && Number.isFinite(v.moveWidth)) moveWidth = Math.max(0.1, Math.min(3, v.moveWidth));
     if (typeof v.moves === 'boolean') showMoves = v.moves;
     if (typeof v.tips === 'boolean') tipsPref = v.tips;
@@ -217,7 +219,7 @@
     if (typeof v.roads === 'boolean') followRoads = v.roads;
     if (I18N.DICT[v.lang]) lang = v.lang;
   } catch (e) { /* ignore */ }
-  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, drawWidth, moveWidth, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
+  const saveView = () => { try { localStorage.setItem('wgm.gvg.view', JSON.stringify({ teams: showTeams, names: showNames, markerSize, drawWidth, shapeFill, moveWidth, moves: showMoves, tips: tipsPref, visits, speed, roads: followRoads, lang })); } catch (e) { /* ignore */ } };
   visits++; saveView();
   const showTips = () => (tipsPref != null ? tipsPref : visits <= 3);
   const tip = (html, style) => (showTips() ? '<p class="hint"' + (style ? ' style="' + style + '"' : '') + '>' + html + '</p>' : '');
@@ -1041,6 +1043,18 @@
   // A freehand line, smoothed through the midpoints of its points, with a dark edge so it reads on the grey map.
   function drawingSvg(dw, selected, hit) {
     const p = dw.pts; if (!p || p.length < 2) return '';
+    if (dw.shape === 'ellipse' || dw.shape === 'rect') {
+      const x = Math.min(p[0][0], p[1][0]), y = Math.min(p[0][1], p[1][1]);
+      const width = Math.abs(p[1][0] - p[0][0]), height = Math.abs(p[1][1] - p[0][1]), w = dw.w || 5;
+      const attrs = dw.shape === 'rect' ? ' x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '"' :
+        ' cx="' + (x + width / 2) + '" cy="' + (y + height / 2) + '" rx="' + width / 2 + '" ry="' + height / 2 + '"';
+      const tag = dw.shape === 'rect' ? 'rect' : 'ellipse';
+      const shape = (stroke, sw, fill, extra) => '<' + tag + attrs + ' stroke="' + stroke + '" stroke-width="' + sw + '" fill="' + fill + '"' + (extra || '') + '/>';
+      return '<g' + (hit ? ' data-k="drawing" data-id="' + dw.id + '"' : '') + '>' +
+        (hit ? shape('transparent', Math.max(20, w + 6), 'transparent', ' pointer-events="all"') : '') +
+        (selected ? shape('#fde047', w + 9, 'none', ' opacity="0.55"') : '') +
+        shape('#111', w + 3, 'none', ' opacity="0.55"') + shape(dw.color, w, dw.fill ? dw.color : 'none', dw.fill ? ' fill-opacity="0.25"' : '') + '</g>';
+    }
     let d = 'M' + p[0][0] + ' ' + p[0][1];
     for (let i = 1; i < p.length - 1; i++) d += ' Q' + p[i][0] + ' ' + p[i][1] + ' ' + ((p[i][0] + p[i + 1][0]) / 2).toFixed(1) + ' ' + ((p[i][1] + p[i + 1][1]) / 2).toFixed(1);
     d += ' L' + p[p.length - 1][0] + ' ' + p[p.length - 1][1];
@@ -1189,6 +1203,7 @@
     if (showOwn) (atStep(s).drawings || []).forEach((dw) => out.push(drawingSvg(dw, isSel('drawing', dw.id), !o.exporting)));
     if (drag && drag.kind === 'draw') out.push(drawingSvg({ pts: drag.pts, color: arrowColor, w: drag.w }, false, false));
     if (drag && drag.kind === 'line-draft') out.push(drawingSvg({ pts: [drag.a, drag.b], color: drag.color, w: drag.w }, false, false));
+    if (drag && drag.kind === 'shape-draft') out.push(drawingSvg({ pts: [drag.a, drag.b], color: drag.color, w: drag.w, shape: drag.shape, fill: drag.fill }, false, false));
     if (tool === 'send' && drag && drag.kind === 'send-hover') { /* reserved */ }
 
     // tokens: enemies under players
@@ -1360,7 +1375,7 @@
     if (tool!=='prop') placing=null;
     $('#prop-prompt').hidden=!placing;
     board.innerHTML = boardSvg({ view: applyView() });
-    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw' || tool === 'line' || tool === 'laser');
+    board.classList.toggle('tool-arrow', tool === 'arrow' || tool === 'send' || tool === 'draw' || tool === 'line' || tool === 'ellipse' || tool === 'rect' || tool === 'laser');
     board.classList.toggle('tool-note', tool === 'note' || tool==='prop');
     board.classList.toggle('dragging', !!(drag && drag.moved));
     board.classList.toggle('zoomed', view.z > 1.001);
@@ -1444,9 +1459,11 @@
       '<div class="seg" role="group" aria-label="' + esc(t('aria.tool')) + '">' +
       [['select', 'tool.select', 'V'], ['draw', 'tool.draw', 'D'], ['arrow', 'tool.arrow', 'A'], ['note', 'tool.note', 'N']].map(([k, n, key]) => '<button data-act="tool" data-v="' + k + '" class="' + (tool === k ? 'on' : '') + '" title="' + esc(t(n)) + ' (' + key + ')" aria-label="' + esc(t(n)) + '" aria-pressed="' + (tool === k) + '">' + ICON[k] + '<span>' + esc(t(n)) + '</span></button>').join('') +
       '<button data-act="tool" data-v="line" class="' + (tool === 'line' ? 'on' : '') + '" title="Straight line" aria-label="Straight line" aria-pressed="' + (tool === 'line') + '">' + lineIcon('M4 20L20 4') + '<span>Line</span></button>' +
+      '<button data-act="tool" data-v="ellipse" class="' + (tool === 'ellipse' ? 'on' : '') + '" title="Circle or ellipse" aria-label="Circle or ellipse" aria-pressed="' + (tool === 'ellipse') + '">' + lineIcon('M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18') + '<span>Ellipse</span></button>' +
+      '<button data-act="tool" data-v="rect" class="' + (tool === 'rect' ? 'on' : '') + '" title="Rectangle" aria-label="Rectangle" aria-pressed="' + (tool === 'rect') + '">' + lineIcon('M4 5h16v14H4z') + '<span>Rectangle</span></button>' +
       '<button data-act="tool" data-v="laser" class="' + (tool === 'laser' ? 'on' : '') + '" title="Laser pointer (press and hold on the map)" aria-label="Laser pointer" aria-pressed="' + (tool === 'laser') + '"><span aria-hidden="true">🔴</span><span>Laser</span></button></div>' +
-      (tool === 'arrow' || tool === 'draw' || tool === 'line' ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
-      (tool === 'draw' || tool === 'line' ? '<label>Thickness <select class="field" data-act="draw-width" aria-label="Drawing thickness">' + [1, 3, 5, 8, 12, 20].map(w => '<option value="' + w + '"' + (drawWidth === w ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label><button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
+      (['arrow', 'draw', 'line', 'ellipse', 'rect'].includes(tool) ? ARROW_COLORS.map((c) => '<button class="swatch' + (c === arrowColor ? ' on' : '') + '" style="background:' + c + '" data-act="color" data-v="' + c + '" aria-label="' + esc(t('aria.arrowColor')) + '"></button>').join('') : '') +
+      (['draw', 'line', 'ellipse', 'rect'].includes(tool) ? '<label>Thickness <select class="field" data-act="draw-width" aria-label="Drawing thickness">' + [1, 3, 5, 8, 12, 20].map(w => '<option value="' + w + '"' + (drawWidth === w ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label>' + (tool === 'ellipse' || tool === 'rect' ? '<label><input type="checkbox" data-act="shape-fill"' + (shapeFill ? ' checked' : '') + '> Shaded</label>' : '') + '<button class="btn" data-act="draw-clear"' + ((step().drawings || []).length ? '' : ' disabled') + '>' + esc(t('btn.clearDraw')) + '</button>' : '') +
       '<button class="btn icon" data-act="undo" title="' + esc(t('btn.undo')) + ' (Ctrl+Z)" aria-label="' + esc(t('btn.undo')) + '"' + (undoStack.length ? '' : ' disabled') + '>' + ICON.undo + '</button>' +
       '<button class="btn icon" data-act="redo" title="' + esc(t('btn.redo')) + ' (Ctrl+Y)" aria-label="' + esc(t('btn.redo')) + '"' + (redoStack.length ? '' : ' disabled') + '>' + ICON.redo + '</button>' +
       menuBtn('view', esc(t('menu.view')) + ICON.caret, t('menu.viewTitle'));
@@ -2352,6 +2369,7 @@
     }
     if (tool === 'draw') { sel = null; drag = { kind: 'draw', pts: [R(p)], w: drawWidth }; return; }
     if (tool === 'line') { sel = null; drag = { kind: 'line-draft', a: R(p), b: R(p), w: drawWidth, color: arrowColor }; return; }
+    if (tool === 'ellipse' || tool === 'rect') { sel = null; drag = { kind: 'shape-draft', shape: tool, a: R(p), b: R(p), w: drawWidth, color: arrowColor, fill: shapeFill }; return; }
     if (tool === 'arrow' && k !== 'arrow') { drag = { kind: 'arrow-draft', a: p, b: p }; return; }
     if (tool === 'note' && k !== 'note') {
       snapshot();
@@ -2389,6 +2407,7 @@
     if (drag.kind === 'laser') { drag.at = p; laserTrail.push({ x: p[0], y: p[1], time: performance.now(), stroke: drag.stroke }); animateLaser(); renderBoard(); return; }
     if (drag.kind === 'arrow-draft') { drag.b = p; renderBoard(); return; }
     if (drag.kind === 'line-draft') { drag.b = R(p); renderBoard(); return; }
+    if (drag.kind === 'shape-draft') { drag.b = R(p); renderBoard(); return; }
     if (drag.kind==='place-prop') { drag.at=p; return; }
     if (drag.kind === 'draw') {
       if (dist(p, drag.pts[drag.pts.length - 1]) >= 4) { drag.pts.push(R(p)); renderBoard(); }
@@ -2444,6 +2463,12 @@
       else renderBoard();
       return;
     }
+    if (d.kind === 'shape-draft') {
+      if (Math.abs(d.a[0] - d.b[0]) >= 4 && Math.abs(d.a[1] - d.b[1]) >= 4) {
+        snapshot(); (step().drawings ||= []).push({ id: uid('d'), pts: [d.a, d.b], color: d.color, w: d.w, shape: d.shape, fill: d.fill }); commit();
+      } else renderBoard();
+      return;
+    }
     if (d.kind === 'arrow-draft') {
       if (dist(d.a, d.b) > 24) {
         snapshot();
@@ -2488,7 +2513,7 @@
   }
   board.addEventListener('pointerup', pointerUp);
   board.addEventListener('pointercancel', e=>{
-    if (drag?.kind==='place-prop' || drag?.kind==='prop' || drag?.kind==='line-draft') cancelDrag();
+    if (drag?.kind==='place-prop' || drag?.kind==='prop' || drag?.kind==='line-draft' || drag?.kind==='shape-draft') cancelDrag();
     pointerUp(e);
   });
 
@@ -3116,7 +3141,8 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target, act = el.dataset.act;
-    if (act === 'move-step-to') {
+    if (act === 'shape-fill') { shapeFill = el.checked; saveView(); }
+    else if (act === 'move-step-to') {
       if (!el.value) return;
       try {
         const pl = plan(), source = step().id;

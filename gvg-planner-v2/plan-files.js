@@ -69,7 +69,11 @@ window.GVG_FILES = (() => {
       trees:fields(s.trees,['blue','red'],tree),
       notes:s.notes.map(n => ({id:id(n.id),x:number(n.x),y:number(n.y),text:string(n.text)})),
       arrows:s.arrows.map(a => ({id:id(a.id),a:point(a.a),b:point(a.b),color:color(a.color)})),
-      drawings:(s.drawings || []).map(d => ({id:id(d.id),pts:d.pts.map(point),w:number(d.w || 5),color:color(d.color)})),
+      drawings:(s.drawings || []).map(d => {
+        const result = {id:id(d.id),pts:d.pts.map(point),w:number(d.w || 5),color:color(d.color)};
+        if (d.shape) { result.shape = choice(['rect','ellipse'])(d.shape); requireValue(result.pts.length === 2 && typeof d.fill === 'boolean'); result.fill = d.fill; }
+        return result;
+      }),
     };
   }
   function strategy(pl, privateBackup=false) {

@@ -15,8 +15,8 @@
   const gate = document.getElementById('auth-gate');
   const scripts = [
     'i18n.js?v=2026121903', 'icons.js?v=2026112215', 'data.js?v=2026121903',
-    'roads.js?v=2026112215', 'plan-files.js?v=2026122004',
-    'step-graph.js?v=2026122004', 'app.js?v=2026122004',
+    'roads.js?v=2026112215', 'plan-files.js?v=2026122005',
+    'step-graph.js?v=2026122004', 'app.js?v=2026122005',
   ];
   let started = false;
 
