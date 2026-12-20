@@ -775,9 +775,12 @@
     }
     return found;
   }
-  function nearestTarget(p, r) {
+  function nearestTarget(p, r, snapping) {
     let best = null, bd = r;
-    TARGETS.forEach((t) => { const d = dist(p, t.at); if (d < bd) { bd = d; best = t; } });
+    TARGETS.forEach((t) => {
+      if (snapping && t.kind === 'bulwark' && !bulwarkUp(t.id.slice(3), here())) return;
+      const d = dist(p, t.at); if (d < bd) { bd = d; best = t; }
+    });
     return best;
   }
   // Five spots around a target, the first one facing where the team comes from.
@@ -803,7 +806,7 @@
     if (!ids.length) return;
     const have = ids.filter((id) => st.pos[id]);
     const from = have.length ? centroid(have.map((id) => st.pos[id])) : null;
-    const tg = nearestTarget(p, 70);
+    const tg = nearestTarget(p, 70, true);
     if (u.tm && tg) setObjective(u.tm.id, tg.id);
     let spots;
     if (tg) spots = ringAround(tg, ids.length, from);
@@ -1990,18 +1993,27 @@
       graph.byId.get(id).children.forEach((child, i) => place(child, i ? ++nextRow : row));
     }
     place(graph.root, 0);
-    const width = (Math.max(...depth.values()) + 1) * 145, height = (nextRow + 1) * 34;
-    const x = id => depth.get(id) * 145, y = id => rows.get(id) * 34;
+    const columnWidths = Array(Math.max(...depth.values()) + 1).fill(120);
+    if (markerTextContext) markerTextContext.font = '550 14px Manrope, system-ui, sans-serif';
+    pl.steps.forEach(st => {
+      const name = st.label || st.id, column = depth.get(st.id);
+      const measured = markerTextContext ? markerTextContext.measureText(name).width : textW(name, 14);
+      columnWidths[column] = Math.max(columnWidths[column], Math.ceil(measured) + 20);
+    });
+    const offsets = []; let width = 0;
+    columnWidths.forEach(w => { offsets.push(width); width += w + 25; });
+    const height = (nextRow + 1) * 34;
+    const x = id => offsets[depth.get(id)], y = id => rows.get(id) * 34;
     const active = new Set(pl.path), activeEdges = new Set(pl.path.slice(1).map((id, i) => pl.path[i] + '\0' + id));
     let edges = '';
     pl.steps.forEach(st => st.children.forEach(child => {
-      const x1 = x(st.id) + 120, y1 = y(st.id) + 15, x2 = x(child), y2 = y(child) + 15;
+      const x1 = x(st.id) + columnWidths[depth.get(st.id)], y1 = y(st.id) + 15, x2 = x(child), y2 = y(child) + 15;
       edges += '<path class="branch-edge' + (activeEdges.has(st.id + '\0' + child) ? ' on' : '') + '" d="M' + x1 + ' ' + y1 + ' C' + (x1 + 12) + ' ' + y1 + ' ' + (x2 - 12) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"/>';
     }));
     return '<div class="branch-overview" aria-label="Branch graph"><div class="branch-graph" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' + edges + '</svg>' +
       pl.steps.map(st => {
         const name = st.label || st.id;
-        return '<button class="branch-route-step' + (active.has(st.id) ? ' on' : '') + '" style="left:' + x(st.id) + 'px;top:' + y(st.id) + 'px" data-act="graph-node-go" data-id="' + esc(st.id) + '" data-step-insert="' + esc(st.id) + '" title="' + esc(name) + ' — drop a step to insert before this step">' + esc(name) + '</button>';
+        return '<button class="branch-route-step' + (active.has(st.id) ? ' on' : '') + '" style="left:' + x(st.id) + 'px;top:' + y(st.id) + 'px;width:' + columnWidths[depth.get(st.id)] + 'px" data-act="graph-node-go" data-id="' + esc(st.id) + '" data-step-insert="' + esc(st.id) + '" title="' + esc(name) + ' — drop a step to insert before this step">' + esc(name) + '</button>';
       }).join('') + '</div></div>';
   }
 
@@ -2486,7 +2498,7 @@
     if (d.kind === 'token') {
       const st = step(), grabbed = st.pos[d.id];
       const ref = d.whole ? centroid(d.group.map((g) => st.pos[g.id])) : grabbed; // a team marker sits in the team's middle
-      const tg = ref && nearestTarget(ref, d.group.length > 1 ? 60 : 42);
+      const tg = ref && nearestTarget(ref, d.group.length > 1 ? 60 : 42, true);
       if (tg && d.group.length > 1) {
         // a team dropped on a camp, gate, Bulwark or Goose spreads around it
         const spots = ringAround(tg, d.group.length, centroid(d.group.map((g) => g.p0)));
@@ -2537,7 +2549,7 @@
       if (ev.type === 'pointerup' && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) {
         stop(); snapshot();
         let p = toBoard(ev);
-        const tg = nearestTarget(p, 42); if (tg) p = freeSlot(tg, p, id);
+        const tg = nearestTarget(p, 42, true); if (tg) p = freeSlot(tg, p, id);
         setPos(id, p);
         sel = { k: 'token', id }; commit();
       }
@@ -3417,6 +3429,7 @@
   $('#start').addEventListener('cancel', e=>e.preventDefault());
   if(fixConflicts(doc)) toast(t('file.fixBoss'));
   render();
+  if (document.fonts?.ready) document.fonts.ready.then(() => renderTimeline());
   if(firstVisit) startScreen();
   window.addEventListener('hashchange', openPlanLink);
   openPlanLink();
