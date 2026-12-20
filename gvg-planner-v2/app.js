@@ -472,6 +472,7 @@
       '<span><b>'+esc(t('start.'+key))+'</b><small>'+esc(t('start.'+hint))+'</small></span></button>';
     box.innerHTML = '<small>'+esc(t('start.caption'))+'</small><h2 id="start-title">'+esc(t('start.title'))+'</h2>'+
       action('plan','create','blank',lineIcon('M12 4v16M4 12h16'))+action('demo','demo','example',ICON.play)+
+      '<button id="start-aethersea-demo" data-act="load-aethersea-demo">' + ICON.play + '<span><b>Load Aethersea Demo</b><small>Replace the workspace with the Aethersea plan.</small></span></button>' +
       action('open','open','file',lineIcon('M3 6h7l2 3h9v11H3zM3 11h18'))+
       '<p id="start-info" role="status">'+esc(t('start.local'))+'</p>';
     box.showModal();
@@ -1506,7 +1507,8 @@
         (preview ? '<button class="mi" data-act="leave-preview">← '+esc(t(firstVisit?'preview.return':'preview.exit'))+'</button>' :
         '<button class="mi" data-act="open-file"><span class="ck"></span>' + esc(t('btn.open')) + '</button>' +
         (canExport ? '<button class="mi" data-act="backup-file"><span class="ck"></span>' + esc(t('file.backup')) + '</button>' : '') +
-        '<button class="mi" data-act="demo"><span class="ck"></span>' + esc(t('start.demo')) + '</button>')+'<hr>' +
+        '<button class="mi" data-act="demo"><span class="ck"></span>' + esc(t('start.demo')) + '</button>') +
+        '<button class="mi" data-act="load-aethersea-demo"><span class="ck"></span>Load Aethersea Demo</button><hr>' +
         seg(t('lang.title'), I18N.LANGS.map(([code, short, full]) => '<button data-act="lang" data-v="' + code + '" class="' + (lang === code ? 'on' : '') + '" title="' + esc(full) + '">' + esc(short) + '</button>').join('')) +
         seg(t('aria.speed'), Object.keys(SPEEDS).map((s) => '<button data-act="speed-set" data-v="' + s + '" class="' + (s === speed ? 'on' : '') + '">' + esc(t('speed.' + s)) + '</button>').join('')) +
         check('tips', t('menu.tips'), showTips());
@@ -2844,10 +2846,11 @@
       toast('Step editing is temporarily unavailable in plans with converged branches.'); return;
     }
     // file actions in the More menu close it; switches keep it open so the change shows
-    if (el.closest('#menu-pop') && ['save-file','guild-file','backup-file','open-file','demo','leave-preview'].includes(act)) closeMenu();
+    if (el.closest('#menu-pop') && ['save-file','guild-file','backup-file','open-file','demo','leave-preview','load-aethersea-demo'].includes(act)) closeMenu();
     switch (act) {
       case 'start-plan':
         $('#start').close(); firstVisit=false; commit(); openSetup(); break;
+      case 'load-aethersea-demo': loadAetherseaDemo(); break;
       case 'start-demo':
         $('#start').close(); openPreview(GVG.demoDoc(t),'demo'); break;
       case 'start-open': $('#file-in').click(); break;
@@ -3301,6 +3304,33 @@
   function redo() { if (!redoStack.length) return; stop(); undoStack.push(JSON.stringify(doc)); doc = JSON.parse(redoStack.pop()); S = here(); commit(); }
 
   // ---------- files ----------
+  let demoLoading = false;
+  async function loadAetherseaDemo() {
+    if (demoLoading) return;
+    demoLoading = true;
+    try {
+      const response = await fetch('aethersea-demo-plan.json', { cache: 'no-cache' });
+      if (!response.ok) throw new Error('Could not fetch the demo.');
+      const incoming = GVG_FILES.openGuild(await response.json());
+      const graph = window.GVG_STEP_GRAPH.inspect(incoming.plans[0].steps);
+      if (!window.GVG_STEP_GRAPH.validPath(graph, incoming.plans[0].path)) throw new Error('Invalid demo route.');
+      const next = upgrade(GVG_FILES.restore({ ...incoming, kind: 'backup' }));
+      const start = $('#start'), wasOpen = start.open;
+      // The native start dialog is in the top layer, so close it while the confirmation is displayed.
+      if (wasOpen) start.close();
+      const yes = await ask('Replace your entire local workspace with the Aethersea demo? This replaces all current plans, members, team assignments and builds. The previous workspace will not persist after reloading.', 'Replace workspace');
+      if (!yes) { if (wasOpen && firstVisit && !start.open) start.showModal(); return; }
+      stop();
+      if (preview) { doc = preview.doc; undoStack = preview.undoStack; redoStack = preview.redoStack; preview = null; }
+      snapshot(); doc = next; firstVisit = false; branchExpanded = false;
+      const conflict = fixConflicts(doc);
+      switchBoard(); commit();
+      toast(conflict ? t('file.fixBoss') : 'Aethersea demo loaded.');
+    } catch (err) {
+      const message = 'Could not load the Aethersea demo. Your workspace was not changed.';
+      if ($('#start').open) $('#start-info').textContent = message; else toast(message);
+    } finally { demoLoading = false; }
+  }
   async function copyPlanLink() {
     try {
       const file = GVG_FILES.guild(doc);
