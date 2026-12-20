@@ -4,10 +4,12 @@
   const CLIENT_ID = '1532243938461745333';
   const GUILD_ID = '1490874847612502119';
   const ROLE_ID = '1580431884817534986';
+  const GRAND_ELDER_ROLE_ID = '1490875616441143386';
   const REDIRECT = 'https://lorddy.me/gvg-planner-v2/';
   const TOKEN_URL = 'https://discord.com/api/oauth2/token';
   const TOKEN_KEY = 'aethersea.gvg.discord.tokens';
   const FLOW_KEY = 'aethersea.gvg.discord.flow';
+  const SHARE_KEY = 'aethersea.gvg.discord.share';
   const status = document.getElementById('auth-status');
   const login = document.getElementById('auth-login');
   const retry = document.getElementById('auth-retry');
@@ -16,7 +18,7 @@
   const scripts = [
     'i18n.js?v=2026121903', 'icons.js?v=2026112215', 'data.js?v=2026121903',
     'roads.js?v=2026112215', 'plan-files.js?v=2026122005',
-    'step-graph.js?v=2026122004', 'app.js?v=2026122005',
+    'step-graph.js?v=2026122004', 'plan-link.js?v=2026122006', 'app.js?v=2026122006',
   ];
   let started = false;
 
@@ -42,6 +44,8 @@
       const state = randomString(), verifier = randomString();
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
       sessionStorage.setItem(FLOW_KEY, JSON.stringify({ state, verifier, created: Date.now() }));
+      if (location.hash.startsWith('#plan=') && location.hash.length <= 12000) sessionStorage.setItem(SHARE_KEY, location.hash);
+      else sessionStorage.removeItem(SHARE_KEY);
       const url = new URL('https://discord.com/oauth2/authorize');
       url.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
         scope: 'guilds.members.read', state, code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 'S256' }).toString();
@@ -107,6 +111,7 @@
     if (!Array.isArray(member.roles) || !member.roles.includes(ROLE_ID)) {
       show('Access denied. Your Discord account does not have the required role.', { retry: true, forget: true }); return;
     }
+    window.GVG_ACCESS = Object.freeze({ canExport: member.roles.includes(GRAND_ELDER_ROLE_ID) });
     show('Access verified. Loading the planner…', {});
     await loadPlanner();
   }
@@ -122,6 +127,11 @@
         let flow = null;
         try { flow = JSON.parse(sessionStorage.getItem(FLOW_KEY)); } catch (err) { /* invalid flow */ }
         sessionStorage.removeItem(FLOW_KEY);
+        const shared = sessionStorage.getItem(SHARE_KEY);
+        sessionStorage.removeItem(SHARE_KEY);
+        if (flow && state && state === flow.state && shared && shared.startsWith('#plan=') && shared.length <= 12000) {
+          history.replaceState(null, '', url.pathname + url.search + shared);
+        }
         if (error) { show('Discord authorization was cancelled or denied.', { login: true }); return; }
         if (!flow || !state || state !== flow.state || !flow.verifier || Date.now() - flow.created > 600000 || (issuer && issuer !== 'https://discord.com')) {
           show('The Discord login request expired or could not be verified. Please try again.', { login: true }); return;

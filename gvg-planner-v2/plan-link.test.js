@@ -1,0 +1,33 @@
+'use strict';
+const assert = require('node:assert/strict');
+const links = require('./plan-link.js');
+global.window = { GVG_STEP_GRAPH: require('./step-graph.js') };
+require('./data.js');
+require('./plan-files.js');
+
+(async () => {
+  const doc = window.GVG.emptyDoc(key => key), first = doc.plans[0].steps[0];
+  doc.members.push({id:'m1',name:'Aethersea Player',w:['panacea-fan','soulshade-umbrella']});
+  doc.teams[0].players[0].member = 'm1';
+  first.notes.push({id:'n1',x:10,y:20,text:'First line\nSecond line'});
+  first.drawings.push({id:'d1',pts:[[1,2],[30,40]],w:5,color:'#ef4444',shape:'rect',fill:true});
+  first.children = ['a', 'b'];
+  const make = (id, children, parent) => ({...structuredClone(first), id, children, parent, notes:[], drawings:[]});
+  doc.plans[0].steps.push(make('a', ['join'], first.id), make('b', ['join'], first.id), make('join', [], 'a'));
+  doc.plans[0].path = [first.id, 'b', 'join'];
+  const original = window.GVG_FILES.guild(doc);
+  const url = await links.encode(original, 'https://lorddy.me/gvg-planner-v2/');
+  const restored = window.GVG_FILES.openGuild(await links.decode(new URL(url).hash));
+  assert.equal(restored.members[0].name, 'Aethersea Player');
+  assert.deepEqual(restored.plans[0].steps[0].notes, original.plans[0].steps[0].notes);
+  assert.deepEqual(restored.plans[0].steps[0].drawings, original.plans[0].steps[0].drawings);
+  assert.deepEqual(restored.plans[0].path, [first.id, 'b', 'join']);
+  assert.deepEqual(window.GVG_STEP_GRAPH.inspect(restored.plans[0].steps).incoming.get('join'), ['a','b']);
+  await assert.rejects(() => links.decode('#plan=!!!'));
+  await assert.rejects(() => links.decode('#plan=' + 'a'.repeat(12001)));
+  await assert.rejects(() => links.encode({text:'x'.repeat(1024 * 1024 + 1)}, 'https://example.org/'));
+  const compressed = await new Response(new Blob(['x'.repeat(1024 * 1024 + 1)]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
+  const oversized = Buffer.from(compressed).toString('base64url');
+  await assert.rejects(() => links.decode('#plan=' + oversized), /size limit/);
+  console.log('Plan link round trip and size validation: OK');
+})().catch(err => { console.error(err); process.exitCode = 1; });

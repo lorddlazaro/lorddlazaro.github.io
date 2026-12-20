@@ -231,6 +231,7 @@
 
   // ---------- state ----------
   let doc = loadDoc();
+  const canExport = !!window.GVG_ACCESS?.canExport;
   let firstVisit = !doc, preview = null;
   if (!doc) doc = GVG.emptyDoc(t);
   let S = 0; // where we are: a step index, fractional while pieces are moving
@@ -1449,7 +1450,7 @@
       '" aria-controls="' + id + '" aria-pressed="' + (visiblePane === id) + '">' + esc(t(key)) + '</button>';
     $('#dock').innerHTML = paneButton('roster', 'sheet.teams') + paneButton('inspector', 'sheet.details') + paneButton('brief','sheet.brief') +
       '<button class="btn help" data-act="help" title="' + esc(t('guide.title')) + '" aria-label="' + esc(t('guide.title')) + '">?</button>';
-    $('#plans').innerHTML = (preview?'<button class="tab exit-preview" data-act="leave-preview">← '+esc(t(firstVisit?'preview.return':'preview.exit'))+'</button>':'') +
+    $('#plans').innerHTML = (preview?'<button class="tab exit-preview" data-act="leave-preview">← '+esc(t(firstVisit?'preview.return':'preview.exit'))+'</button>' + (preview.link ? '<button class="tab" data-act="import-link">Import shared plan</button>' : ''):'') +
       doc.plans.map((p, i) => '<button class="tab' + (i === doc.active ? ' on' : '') + '" data-act="plan" data-i="' + i + '" title="' + esc(p.name) + '">' + esc(p.name) + '</button>').join('') +
       '<button class="tab" data-act="new-plan" title="' + esc(t('tab.newPlanTitle')) + '">' + esc(t('tab.newPlan')) + '</button>';
     // The top bar keeps only what is used all the time; view switches and file/language/speed/tips sit in two menus
@@ -1469,7 +1470,7 @@
       menuBtn('view', esc(t('menu.view')) + ICON.caret, t('menu.viewTitle'));
     // on phones the top row scrolls sideways, so the More button sits beside ? where it is always visible
     const more = menuBtn('more', '<span aria-hidden="true">⋯</span>', t('menu.more'));
-    $('#files').innerHTML = '<button class="btn primary" data-act="export" title="' + esc(t('btn.saveImage')) + '" aria-label="' + esc(t('btn.saveImage')) + '">' + ICON.download + '<span>' + esc(t('btn.saveImage')) + '</span></button>' + (narrow() ? '' : more);
+    $('#files').innerHTML = '<button class="btn" data-act="copy-plan-link" title="Link includes this plan, assigned player names and builds">Copy Plan Link</button>' + (canExport ? '<button class="btn primary" data-act="export" title="' + esc(t('btn.saveImage')) + '" aria-label="' + esc(t('btn.saveImage')) + '">' + ICON.download + '<span>' + esc(t('btn.saveImage')) + '</span></button>' : '') + (narrow() ? '' : more);
     if (narrow()) $('#dock').insertAdjacentHTML('beforeend', more);
     const tabs = $('#plans'), current = tabs.querySelector('.on');
     if (current && tabs.scrollWidth > tabs.clientWidth) {
@@ -1494,12 +1495,12 @@
         (ROADS ? check('roads', t('menu.roads'), followRoads, t('menu.roadsTitle')) : '');
     } else {
       pop.innerHTML =
-        '<button class="mi" data-act="save-file"><span class="ck"></span>' + esc(t('file.public')) + '</button>' +
+        (canExport ? '<button class="mi" data-act="save-file"><span class="ck"></span>' + esc(t('file.public')) + '</button>' +
         '<p class="share-hint">' + esc(t('file.scope')) + '</p>' +
-        '<button class="mi" data-act="guild-file"><span class="ck"></span>' + esc(t('file.guild')) + '</button>' +
+        '<button class="mi" data-act="guild-file"><span class="ck"></span>' + esc(t('file.guild')) + '</button>' : '') +
         (preview ? '<button class="mi" data-act="leave-preview">← '+esc(t(firstVisit?'preview.return':'preview.exit'))+'</button>' :
         '<button class="mi" data-act="open-file"><span class="ck"></span>' + esc(t('btn.open')) + '</button>' +
-        '<button class="mi" data-act="backup-file"><span class="ck"></span>' + esc(t('file.backup')) + '</button>' +
+        (canExport ? '<button class="mi" data-act="backup-file"><span class="ck"></span>' + esc(t('file.backup')) + '</button>' : '') +
         '<button class="mi" data-act="demo"><span class="ck"></span>' + esc(t('start.demo')) + '</button>')+'<hr>' +
         seg(t('lang.title'), I18N.LANGS.map(([code, short, full]) => '<button data-act="lang" data-v="' + code + '" class="' + (lang === code ? 'on' : '') + '" title="' + esc(full) + '">' + esc(short) + '</button>').join('')) +
         seg(t('aria.speed'), Object.keys(SPEEDS).map((s) => '<button data-act="speed-set" data-v="' + s + '" class="' + (s === speed ? 'on' : '') + '">' + esc(t('speed.' + s)) + '</button>').join('')) +
@@ -2819,6 +2820,7 @@
     if (openMenu && !e.target.closest('#menu-pop, [data-act="menu"]')) closeMenu();
     const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return;
     const act = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
+    if (!canExport && ['export','save-file','guild-file','backup-file'].includes(act)) return;
     if (hasConvergence() && act === 'sort-steps') {
       toast('Step editing is temporarily unavailable in plans with converged branches.'); return;
     }
@@ -2909,6 +2911,8 @@
       case 'undo': undo(); break;
       case 'redo': redo(); break;
       case 'export': exportImage(); break;
+      case 'copy-plan-link': copyPlanLink(); break;
+      case 'import-link': importLinkPreview(); break;
       case 'save-file': saveFile(); break;
       case 'guild-file':
         ask(t('file.guildWarning'),t('file.guild')).then(yes=>{if(yes) saveFile(false,true);});
@@ -3276,6 +3280,48 @@
   function redo() { if (!redoStack.length) return; stop(); undoStack.push(JSON.stringify(doc)); doc = JSON.parse(redoStack.pop()); S = here(); commit(); }
 
   // ---------- files ----------
+  async function copyPlanLink() {
+    try {
+      const file = GVG_FILES.guild(doc);
+      const url = await window.GVG_LINK.encode(file, location.origin + location.pathname);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(url);
+        toast('Plan link copied. It includes assigned player names and builds.');
+      } catch (err) {
+        window.prompt('Copy this link. It includes assigned player names and builds:', url);
+      }
+    } catch (err) { alert(err.message || 'Could not create the plan link.'); }
+  }
+  async function openPlanLink() {
+    if (!location.hash.startsWith('#plan=')) return;
+    const fragment = location.hash;
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      const file = await window.GVG_LINK.decode(fragment);
+      if (!file || file.kind !== 'guild') throw new Error('Invalid plan link.');
+      const incoming = GVG_FILES.openGuild(file);
+      const graph = window.GVG_STEP_GRAPH.inspect(incoming.plans[0].steps);
+      if (!window.GVG_STEP_GRAPH.validPath(graph, incoming.plans[0].path)) throw new Error('Invalid plan route.');
+      if (preview) leavePreview();
+      if ($('#start').open) $('#start').close();
+      openPreview(incoming, 'guild'); preview.link = true; render();
+      toast('Shared plan opened in preview.');
+    } catch (err) { alert('Could not open this plan link. It may be invalid, incomplete, or too large.'); }
+  }
+  async function importLinkPreview() {
+    if (!preview?.link) return;
+    if (!firstVisit && !await ask('Import this plan into your workspace? It will use your existing teams, assignments, members and slot builds.', 'Import shared plan')) return;
+    try {
+      const incoming = doc, original = preview.doc, isFirst = firstVisit;
+      const next = isFirst ? GVG_FILES.restore({ ...incoming, kind: 'backup' }) : GVG_FILES.append(original, GVG_FILES.share(incoming), uid('plan'));
+      stop(); doc = original; undoStack = preview.undoStack; redoStack = preview.redoStack;
+      preview = null; firstVisit = false; snapshot(); doc = upgrade(next);
+      sel = null; focusId = ''; sendTeam = null; S = 0; reindex();
+      const conflict = fixConflicts(doc); commit();
+      toast(conflict ? t('file.fixBoss') : 'Shared plan imported.');
+    } catch (err) { alert('Could not import this plan. Your existing workspace was not changed.'); }
+  }
   function download(blob, name) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -3372,4 +3418,6 @@
   if(fixConflicts(doc)) toast(t('file.fixBoss'));
   render();
   if(firstVisit) startScreen();
+  window.addEventListener('hashchange', openPlanLink);
+  openPlanLink();
 })();
