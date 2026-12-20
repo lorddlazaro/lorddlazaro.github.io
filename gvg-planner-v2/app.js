@@ -234,6 +234,7 @@
   const canExport = !!window.GVG_ACCESS?.canExport;
   let firstVisit = !doc, preview = null;
   let branchExpanded = false;
+  const branchScrollPositions = new Map();
   if (!doc) doc = GVG.emptyDoc(t);
   let S = 0; // where we are: a step index, fractional while pieces are moving
   let anim = null, last = 0;
@@ -2018,6 +2019,14 @@
 
   function renderTimeline() {
     const k = here(), n = steps().length;
+    const timeline = $('#timeline'), planId = plan().id, currentId = steps()[k].id;
+    const previousPlan = timeline.dataset.planId, previousStep = timeline.dataset.activeStep;
+    const previousStepsScroll = previousPlan === planId ? ($('#steps')?.scrollLeft || 0) : 0;
+    const oldViewer = timeline.querySelector('.branch-viewer');
+    const oldBranch = oldViewer?.querySelector('.branch-overview');
+    if (previousPlan && oldBranch && !oldViewer.classList.contains('expanded')) {
+      branchScrollPositions.set(previousPlan, { left: oldBranch.scrollLeft, top: oldBranch.scrollTop });
+    }
     const chips = steps().map((st, i) => {
       const title=[st.label || t('step.n',{n:i+1}),...(st.skills||[]),...(st.props||[]).map(propName)].join(' · ');
       const chip = '<button class="stp' + (i === k ? ' on' : '') + '" draggable="true" data-step-drag="' + esc(st.id) + '" data-act="go" data-i="' + i + '" title="' + esc(title) + '">' +
@@ -2029,7 +2038,7 @@
         '<button class="stp-nudge" data-act="step-right" title="' + esc(t('title.stepLater')) + '" aria-label="' + esc(t('title.stepLater')) + '"' + (i < n - 1 ? '' : ' disabled') + '>›</button></span>';
     }).join('');
     // One bar: the match clock (30:00 -> 0:00, boss windows, half time, mob respawns) with a draggable handle.
-    $('#timeline').innerHTML =
+    timeline.innerHTML =
       '<div class="tl-left">' +
       '<button class="btn" data-act="first" title="' + esc(t('title.first')) + '">' + ICON.first + '</button>' +
       '<button class="btn" data-act="prev" title="' + esc(t('title.prev')) + '">' + ICON.prev + '</button>' +
@@ -2038,14 +2047,22 @@
       '<button class="clock" data-act="sheet" data-v="inspector" title="' + esc(t('sheet.details')) + '"><b id="clock">' + esc(t('clock.step', { k: k + 1, n })) + '</b><span id="phase">' + esc(step().label) + '</span></button></div>' +
       '<div class="tl-right"><div class="branches" id="branches">' + branchHtml() + '</div>' + branchOverviewHtml() + '<div class="step-track"><div class="steps" id="steps">' + chips + '</div><button class="stp add" data-act="add-step" title="' + esc(t('title.addStep')) + '">' + esc(t('btn.addStep')) + '</button></div>' +
       scrubHtml() + '</div>';
+    timeline.dataset.planId = planId; timeline.dataset.activeStep = currentId;
     fitExpandedBranch();
+    if (!branchExpanded) {
+      const branch = timeline.querySelector('.branch-overview'), saved = branchScrollPositions.get(planId);
+      if (branch && saved) { branch.scrollLeft = saved.left; branch.scrollTop = saved.top; }
+    }
     // keep the current step in view inside the chip row (scrollIntoView would also scroll the page on phones)
     const on = $('#steps .stp.on'), row = $('#steps');
     if (on && row) {
-      const a = on.closest('.stp-wrap') || on, ab = a.getBoundingClientRect();
-      const l = ab.left - row.getBoundingClientRect().left + row.scrollLeft, r = l + ab.width;
-      if (l < row.scrollLeft) row.scrollLeft = l - 8;
-      else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth + 8;
+      row.scrollLeft = previousStepsScroll;
+      if (previousPlan !== planId || previousStep !== currentId) {
+        const a = on.closest('.stp-wrap') || on, ab = a.getBoundingClientRect();
+        const l = ab.left - row.getBoundingClientRect().left + row.scrollLeft, r = l + ab.width;
+        if (l < row.scrollLeft) row.scrollLeft = l - 8;
+        else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth + 8;
+      }
     }
   }
   let draggedStep = '';
